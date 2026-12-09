@@ -20,6 +20,8 @@ import { getPolicyStatusDisplay } from '@/lib/policy-display';
 import { ViewIdNumber, ViewPhoneNumber } from '@/components/view-id-number/view-id-number';
 import { formatTransactionReferenceForDisplay } from '@/lib/transaction-reference-display';
 import { TruncatedDescription } from '../../../../[underwriterId]/_components/truncated-description';
+import { validatePhoneNumber } from '@/lib/phone-validation';
+
 function formatUtcDate(value: string | null | undefined): string {
   if (!value) return 'Not set';
   const date = new Date(value);
