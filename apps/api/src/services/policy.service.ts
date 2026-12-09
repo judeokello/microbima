@@ -1591,7 +1591,7 @@ export class PolicyService {
    * Prepaid: earliest completed payment on the policy.
    * Postpaid with scheme.startDate: member inherits scheme coverage dates;
    *   start = scheme.start if joined on/before scheme start, else join day.
-   * Postpaid legacy (no scheme.startDate): earliest completed bulk-upload payment.
+   * Postpaid with no scheme.startDate: dates stay unset until the first group payment.
    */
   private async resolvePolicyDates(
     policy: { id: string; customerId: string; packageId: number; createdAt: Date },
@@ -1602,7 +1602,7 @@ export class PolicyService {
     startDate: Date;
     endDate: Date;
     nominalPaymentPeriodEndDate?: Date | null;
-  }> {
+  } | null> {
     if (isPostpaidScheme) {
       const enrollment = await tx.packageSchemeCustomer.findFirst({
         where: {
@@ -1640,6 +1640,11 @@ export class PolicyService {
         );
         return inherited;
       }
+
+      this.logger.log(
+        `[${correlationId}] Postpaid policy ${policy.id}: scheme start date is not set; leaving policy dates unset`
+      );
+      return null;
     }
 
     const firstPayment = await tx.policyPayment.findFirst({
@@ -1762,24 +1767,25 @@ export class PolicyService {
               txClient,
               correlationId
             );
-            if (!policy.startDate) {
-              updateData.startDate = resolvedDates.startDate;
-            }
-            if (!policy.endDate) {
-              // Postpaid with scheme coverage: inherit scheme end; else year − 1 day from start
-              updateData.endDate =
-                isPostpaidScheme && resolvedDates.endDate
-                  ? resolvedDates.endDate
-                  : policy.startDate
-                    ? policyEndDateFromStart(policy.startDate)
-                    : resolvedDates.endDate;
-            }
-            if (
-              !policy.nominalPaymentPeriodEndDate &&
-              resolvedDates.nominalPaymentPeriodEndDate != null
-            ) {
-              updateData.nominalPaymentPeriodEndDate =
-                resolvedDates.nominalPaymentPeriodEndDate;
+            if (resolvedDates) {
+              if (!policy.startDate) {
+                updateData.startDate = resolvedDates.startDate;
+              }
+              if (!policy.endDate) {
+                updateData.endDate =
+                  isPostpaidScheme && resolvedDates.endDate
+                    ? resolvedDates.endDate
+                    : policy.startDate
+                      ? policyEndDateFromStart(policy.startDate)
+                      : resolvedDates.endDate;
+              }
+              if (
+                !policy.nominalPaymentPeriodEndDate &&
+                resolvedDates.nominalPaymentPeriodEndDate != null
+              ) {
+                updateData.nominalPaymentPeriodEndDate =
+                  resolvedDates.nominalPaymentPeriodEndDate;
+              }
             }
           }
 
@@ -1865,21 +1871,23 @@ export class PolicyService {
             correlationId
           );
 
-          startDate ??= resolvedDates.startDate;
-          endDate ??= startDate
-            ? (isPostpaidScheme && resolvedDates.endDate
-                ? resolvedDates.endDate
-                : policyEndDateFromStart(startDate))
-            : resolvedDates.endDate;
-          if (
-            !nominalPaymentPeriodEndDate &&
-            resolvedDates.nominalPaymentPeriodEndDate != null
-          ) {
-            nominalPaymentPeriodEndDate = resolvedDates.nominalPaymentPeriodEndDate;
+          if (resolvedDates) {
+            startDate ??= resolvedDates.startDate;
+            endDate ??= startDate
+              ? (isPostpaidScheme && resolvedDates.endDate
+                  ? resolvedDates.endDate
+                  : policyEndDateFromStart(startDate))
+              : resolvedDates.endDate;
+            if (
+              !nominalPaymentPeriodEndDate &&
+              resolvedDates.nominalPaymentPeriodEndDate != null
+            ) {
+              nominalPaymentPeriodEndDate = resolvedDates.nominalPaymentPeriodEndDate;
+            }
           }
 
           this.logger.log(
-            `[${correlationId}] Set policy dates - start: ${startDate.toISOString()}, end: ${endDate.toISOString()}`
+            `[${correlationId}] Set policy dates - start: ${startDate?.toISOString() ?? 'unset'}, end: ${endDate?.toISOString() ?? 'unset'}`
           );
         }
 

@@ -233,7 +233,7 @@ export class CreateSchemeRequestDto {
 
   @ApiProperty({
     description:
-      'Policy / scheme start date for postpaid schemes (ISO date or datetime). Required when isPostpaid is true.',
+      'Ignored for postpaid schemes. The scheme start date is set on the first group payment.',
     example: '2026-07-07',
     required: false,
   })
