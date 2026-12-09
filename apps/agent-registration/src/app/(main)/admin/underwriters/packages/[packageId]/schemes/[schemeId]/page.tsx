@@ -20,7 +20,35 @@ import { getPolicyStatusDisplay } from '@/lib/policy-display';
 import { ViewIdNumber, ViewPhoneNumber } from '@/components/view-id-number/view-id-number';
 import { formatTransactionReferenceForDisplay } from '@/lib/transaction-reference-display';
 import { TruncatedDescription } from '../../../../[underwriterId]/_components/truncated-description';
-import { validatePhoneNumber } from '@/lib/phone-validation';
+function formatUtcDate(value: string | null | undefined): string {
+  if (!value) return 'Not set';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Not set';
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
+function utcTodayYmd(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function addUtcDaysYmd(ymd: string, days: number): string {
+  const [year, month, day] = ymd.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function defaultSchemeStartYmd(paymentType: string, transactionDate: string): string {
+  if (paymentType === 'CHEQUE') {
+    return transactionDate ? addUtcDaysYmd(transactionDate, 2) : '';
+  }
+  return utcTodayYmd();
+}
 
 interface Scheme {
   id: number;
@@ -32,6 +60,9 @@ interface Scheme {
   frequency?: string | null;
   paymentCadence?: number | null;
   paymentAcNumber?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  nominalPaymentPeriodEndDate?: string | null;
   generalSchemeWaitingPeriod?: number | null;
   createdBy: string;
   createdByDisplayName?: string;
@@ -194,7 +225,20 @@ export default function SchemeDetailPage() {
     paymentType: 'BANK_TRANSFER' as string,
     transactionReference: '',
     transactionDate: '',
+    schemeStartDate: '',
   });
+  const schemeStartUnset = Boolean(scheme?.isPostpaid && !scheme.startDate);
+
+  useEffect(() => {
+    if (!schemeStartUnset) return;
+    const next = defaultSchemeStartYmd(
+      paymentFormData.paymentType,
+      paymentFormData.transactionDate,
+    );
+    setPaymentFormData((prev) =>
+      prev.schemeStartDate === next ? prev : { ...prev, schemeStartDate: next },
+    );
+  }, [schemeStartUnset, paymentFormData.paymentType, paymentFormData.transactionDate]);
   const [paymentFile, setPaymentFile] = useState<File | null>(null);
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -505,7 +549,13 @@ export default function SchemeDetailPage() {
     setPaymentError(null);
     setValidationErrors(null);
     clearMpesaLookupState();
-    setPaymentFormData({ amount: '', paymentType: 'BANK_TRANSFER', transactionReference: '', transactionDate: '' });
+    setPaymentFormData({
+      amount: '',
+      paymentType: 'BANK_TRANSFER',
+      transactionReference: '',
+      transactionDate: '',
+      schemeStartDate: '',
+    });
     setPaymentFile(null);
   };
 
@@ -606,7 +656,13 @@ export default function SchemeDetailPage() {
   };
 
   const handleSubmitPayment = async () => {
-    if (!paymentFile || !paymentFormData.amount.trim() || !paymentFormData.transactionReference.trim() || !paymentFormData.transactionDate.trim()) {
+    if (
+      !paymentFile ||
+      !paymentFormData.amount.trim() ||
+      !paymentFormData.transactionReference.trim() ||
+      !paymentFormData.transactionDate.trim() ||
+      (schemeStartUnset && !paymentFormData.schemeStartDate.trim())
+    ) {
       setPaymentError('Please fill all fields and upload a CSV file.');
       return;
     }
@@ -632,6 +688,9 @@ export default function SchemeDetailPage() {
       form.append('paymentType', paymentFormData.paymentType);
       form.append('transactionReference', paymentFormData.transactionReference);
       form.append('transactionDate', new Date(paymentFormData.transactionDate).toISOString());
+      if (schemeStartUnset) {
+        form.append('schemeStartDate', new Date(paymentFormData.schemeStartDate).toISOString());
+      }
       const res = await fetch(`${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/product-management/schemes/${schemeId}/postpaid-payments`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` },
@@ -1083,6 +1142,21 @@ export default function SchemeDetailPage() {
                 <div>
                   <Label>Payment Account Number</Label>
                   <p className="text-sm font-medium">{scheme.paymentAcNumber ?? 'Not generated'}</p>
+                </div>
+
+                <div>
+                  <Label>Policy start date</Label>
+                  <p className="text-sm font-medium">{formatUtcDate(scheme.startDate)}</p>
+                </div>
+
+                <div>
+                  <Label>Policy end date</Label>
+                  <p className="text-sm font-medium">{formatUtcDate(scheme.endDate)}</p>
+                </div>
+
+                <div>
+                  <Label>Nominal payment period end date</Label>
+                  <p className="text-sm font-medium">{formatUtcDate(scheme.nominalPaymentPeriodEndDate)}</p>
                 </div>
               </>
             )}
@@ -1674,6 +1748,23 @@ export default function SchemeDetailPage() {
                 onChange={(e) => setPaymentFormData({ ...paymentFormData, transactionDate: e.target.value })}
               />
             </div>
+            {schemeStartUnset && (
+              <div>
+                <Label>Scheme start date *</Label>
+                <Input
+                  type="date"
+                  value={paymentFormData.schemeStartDate}
+                  onChange={(e) =>
+                    setPaymentFormData({ ...paymentFormData, schemeStartDate: e.target.value })
+                  }
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  {paymentFormData.paymentType === 'CHEQUE'
+                    ? 'Defaults to two days after the cheque date. Cover cannot start before the cheque clears, and the date must be within one month of today.'
+                    : 'Defaults to today. Cover cannot start before the payment date, and the date must be within one month of today.'}
+                </p>
+              </div>
+            )}
             <Button variant="outline" size="sm" onClick={runValidatePayment} disabled={!paymentFile || !paymentFormData.amount.trim()}>
               Validate CSV
             </Button>

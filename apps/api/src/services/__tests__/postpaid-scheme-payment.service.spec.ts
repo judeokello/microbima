@@ -303,7 +303,14 @@ describe('PostpaidSchemePaymentService - create marks IPN mapped', () => {
         isPostpaid: true,
         packageSchemes: [{ id: 10, packageId: 1 }],
       })
-      .mockResolvedValueOnce({ id: 1, schemeName: 'ALTO' });
+      .mockResolvedValueOnce({
+        id: 1,
+        schemeName: 'ALTO',
+        startDate: new Date('2026-07-01T00:00:00.000Z'),
+        frequency: 'MONTHLY',
+        paymentCadence: 31,
+        packageSchemes: [{ packageId: 1 }],
+      });
     prismaMock.mpesaPaymentReportItem.findFirst.mockResolvedValue({
       id: 'item-1',
       transactionReference: 'UGTPM18EP7',
