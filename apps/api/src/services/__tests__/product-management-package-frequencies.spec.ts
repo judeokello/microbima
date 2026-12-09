@@ -456,30 +456,68 @@ describe('ProductManagementService - package slug & payment frequencies', () => 
       ).rejects.toBeInstanceOf(ValidationException);
     });
 
-    it('rejects postpaid scheme without policy start date', async () => {
-      prismaMock.scheme.findFirst.mockResolvedValue(null);
+    it('creates a postpaid scheme without a start date', async () => {
+      const createdScheme = {
+        id: 41,
+        schemeName: 'ALTO Scheme',
+        description: 'Postpaid scheme',
+        isActive: true,
+        isPostpaid: true,
+        frequency: PaymentFrequency.WEEKLY,
+        paymentCadence: 7,
+        paymentAcNumber: 'G998',
+        startDate: null,
+        endDate: null,
+        nominalPaymentPeriodEndDate: null,
+        createdBy: 'user-1',
+        createdAt: new Date('2026-08-12T00:00:00.000Z'),
+        updatedAt: new Date('2026-08-12T00:00:00.000Z'),
+      };
+
+      prismaMock.scheme.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(createdScheme);
       prismaMock.packagePaymentFrequency.findUnique.mockResolvedValue({
         id: 1,
         installmentCount: 39,
       });
+      paymentAccountNumberServiceMock.generateForScheme.mockResolvedValue('G998');
 
-      await expect(
-        service.createScheme(
-          {
-            schemeName: 'ALTO Scheme',
-            description: 'Postpaid scheme',
-            isPostpaid: true,
-            frequency: PaymentFrequency.WEEKLY,
-            packageId: 10,
-            generalSchemeWaitingPeriod: 0,
+      let schemeCreateData: Record<string, unknown> | undefined;
+      prismaMock.$transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          scheme: {
+            create: jest.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => {
+              schemeCreateData = data;
+              return Promise.resolve({ ...createdScheme, ...data });
+            }),
           },
-          'user-1',
-          'corr-1'
-        )
-      ).rejects.toBeInstanceOf(ValidationException);
+          packageScheme: { create: jest.fn().mockResolvedValue({ id: 1 }) },
+        };
+        return cb(tx);
+      });
+
+      const result = await service.createScheme(
+        {
+          schemeName: 'ALTO Scheme',
+          description: 'Postpaid scheme',
+          isPostpaid: true,
+          frequency: PaymentFrequency.WEEKLY,
+          packageId: 10,
+          generalSchemeWaitingPeriod: 0,
+        },
+        'user-1',
+        'corr-1'
+      );
+
+      expect(schemeCreateData?.startDate).toBeNull();
+      expect(schemeCreateData?.endDate).toBeNull();
+      expect(schemeCreateData?.nominalPaymentPeriodEndDate).toBeNull();
+      expect(result.startDate).toBeNull();
+      expect(result.paymentAcNumber).toBe('G998');
     });
 
-    it('creates postpaid scheme with derived coverage dates', async () => {
+    it('creates a postpaid scheme without coverage dates even if a start date is sent', async () => {
       const createdScheme = {
         id: 42,
         schemeName: 'ALTO Scheme',
@@ -489,9 +527,9 @@ describe('ProductManagementService - package slug & payment frequencies', () => 
         frequency: PaymentFrequency.WEEKLY,
         paymentCadence: 7,
         paymentAcNumber: 'G999',
-        startDate: new Date(Date.UTC(2026, 6, 7)),
-        endDate: new Date(Date.UTC(2027, 6, 6)),
-        nominalPaymentPeriodEndDate: new Date(Date.UTC(2027, 2, 30)),
+        startDate: null,
+        endDate: null,
+        nominalPaymentPeriodEndDate: null,
         createdBy: 'user-1',
         createdAt: new Date('2026-08-12T00:00:00.000Z'),
         updatedAt: new Date('2026-08-12T00:00:00.000Z'),
@@ -539,18 +577,12 @@ describe('ProductManagementService - package slug & payment frequencies', () => 
         'corr-1'
       );
 
-      expect((schemeCreateData?.startDate as Date).toISOString()).toBe(
-        '2026-07-07T00:00:00.000Z'
-      );
-      expect((schemeCreateData?.endDate as Date).toISOString()).toBe(
-        '2027-07-06T00:00:00.000Z'
-      );
-      expect((schemeCreateData?.nominalPaymentPeriodEndDate as Date).toISOString()).toBe(
-        '2027-03-30T00:00:00.000Z'
-      );
-      expect(result.startDate).toBe('2026-07-07T00:00:00.000Z');
-      expect(result.endDate).toBe('2027-07-06T00:00:00.000Z');
-      expect(result.nominalPaymentPeriodEndDate).toBe('2027-03-30T00:00:00.000Z');
+      expect(schemeCreateData?.startDate).toBeNull();
+      expect(schemeCreateData?.endDate).toBeNull();
+      expect(schemeCreateData?.nominalPaymentPeriodEndDate).toBeNull();
+      expect(result.startDate).toBeNull();
+      expect(result.endDate).toBeNull();
+      expect(result.nominalPaymentPeriodEndDate).toBeNull();
       expect(result.paymentAcNumber).toBe('G999');
     });
   });
