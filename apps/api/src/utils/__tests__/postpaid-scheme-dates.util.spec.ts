@@ -6,6 +6,8 @@ import {
   isUtcCalendarDayAfter,
   parsePostpaidPaidDate,
   resolvePostpaidMemberPolicyDates,
+  schemeStartDateError,
+  defaultSchemeStartDate,
   utcCalendarDay,
 } from '../postpaid-scheme-dates.util';
 
@@ -135,6 +137,66 @@ describe('postpaid-scheme-dates.util', () => {
       expect(r?.startDate.toISOString()).toBe('2026-07-29T00:00:00.000Z');
       expect(r?.endDate.toISOString()).toBe('2027-07-28T00:00:00.000Z');
       expect(r?.nominalPaymentPeriodEndDate).toBeNull();
+    });
+  });
+
+  describe('first payment scheme start', () => {
+    const today = new Date(Date.UTC(2026, 11, 9));
+    const chequeDate = new Date(Date.UTC(2026, 11, 2));
+
+    it('defaults a cheque to two days after the cheque date and an instant payment to today', () => {
+      expect(
+        defaultSchemeStartDate({
+          paymentType: 'CHEQUE',
+          paymentMadeDate: chequeDate,
+          today,
+        }).toISOString()
+      ).toBe('2026-12-04T00:00:00.000Z');
+      expect(
+        defaultSchemeStartDate({
+          paymentType: 'MPESA',
+          paymentMadeDate: chequeDate,
+          today,
+        }).toISOString()
+      ).toBe('2026-12-09T00:00:00.000Z');
+    });
+
+    it('rejects a cheque start before clearance and a date more than a month away', () => {
+      expect(
+        schemeStartDateError({
+          schemeStart: new Date(Date.UTC(2026, 11, 3)),
+          paymentType: 'CHEQUE',
+          paymentMadeDate: chequeDate,
+          today,
+        })
+      ).toMatch(/two days after the cheque date/);
+      expect(
+        schemeStartDateError({
+          schemeStart: new Date(Date.UTC(2026, 11, 4)),
+          paymentType: 'CHEQUE',
+          paymentMadeDate: chequeDate,
+          today,
+        })
+      ).toBeNull();
+      expect(
+        schemeStartDateError({
+          schemeStart: new Date(Date.UTC(2026, 10, 8)),
+          paymentType: 'BANK_TRANSFER',
+          paymentMadeDate: new Date(Date.UTC(2026, 10, 8)),
+          today,
+        })
+      ).toMatch(/within one month/);
+    });
+
+    it('rejects an instant payment start before the payment date', () => {
+      expect(
+        schemeStartDateError({
+          schemeStart: new Date(Date.UTC(2026, 11, 8)),
+          paymentType: 'MPESA',
+          paymentMadeDate: today,
+          today,
+        })
+      ).toMatch(/before the payment date/);
     });
   });
 });

@@ -1546,6 +1546,7 @@ export class ProductManagementController {
       paymentType?: string;
       transactionReference?: string;
       transactionDate?: string;
+      schemeStartDate?: string;
     },
     @UserId() userId: string,
     @CorrelationId() correlationId?: string
@@ -1577,6 +1578,7 @@ export class ProductManagementController {
         paymentType,
         transactionReference,
         transactionDate,
+        schemeStartDate: body.schemeStartDate,
       },
       file.buffer,
       userId,

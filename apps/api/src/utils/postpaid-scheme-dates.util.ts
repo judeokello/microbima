@@ -2,7 +2,7 @@
  * Postpaid scheme coverage dates and member policy date inheritance.
  *
  * Scheme (when postpaid):
- *   - startDate: mandatory on create (UI "Policy start date")
+ *   - startDate: null until the first group payment. That upload sets it.
  *   - endDate: start + 1 calendar year − 1 day (UTC)
  *   - nominalPaymentPeriodEndDate: start + (installmentCount − 1) × cadence days
  *
@@ -14,6 +14,10 @@
 
 import { policyEndDateFromStart } from './policy-dates.util';
 import { computeNominalPaymentPeriodEndDate } from './package-payment-frequency.util';
+import { addUtcCalendarDays } from './sms-format.util';
+
+/** Cheque funds are available two UTC calendar days after the date on the cheque. */
+export const CHEQUE_CLEARANCE_DAYS = 2;
 
 export function utcCalendarDay(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -22,6 +26,71 @@ export function utcCalendarDay(d: Date): Date {
 /** True when `a`'s UTC calendar day is strictly after `b`'s. */
 export function isUtcCalendarDayAfter(a: Date, b: Date): boolean {
   return utcCalendarDay(a).getTime() > utcCalendarDay(b).getTime();
+}
+
+/** Add calendar months in UTC, clamping the day to the target month. */
+export function addUtcCalendarMonths(date: Date, months: number): Date {
+  const day = utcCalendarDay(date);
+  const target = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + months, 1));
+  const lastDay = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+  target.setUTCDate(Math.min(day.getUTCDate(), lastDay));
+  return target;
+}
+
+/** Earliest scheme start the payment type allows. Cheque clears two days later. */
+export function schemeStartAvailabilityFloor(
+  paymentType: string,
+  paymentMadeDate: Date
+): Date {
+  const paid = utcCalendarDay(paymentMadeDate);
+  if (paymentType === 'CHEQUE') {
+    return addUtcCalendarDays(paid, CHEQUE_CLEARANCE_DAYS);
+  }
+  return paid;
+}
+
+/**
+ * Default scheme start on the first group payment.
+ * M-Pesa, bank transfer, and Sasapay open on today. A cheque opens on its clearance day.
+ */
+export function defaultSchemeStartDate(params: {
+  paymentType: string;
+  paymentMadeDate: Date;
+  today: Date;
+}): Date {
+  if (params.paymentType === 'CHEQUE') {
+    return schemeStartAvailabilityFloor(params.paymentType, params.paymentMadeDate);
+  }
+  return utcCalendarDay(params.today);
+}
+
+/**
+ * Returns an error message when the chosen scheme start is outside the allowed window.
+ * The day must be within one calendar month of today and on or after the payment is available.
+ */
+export function schemeStartDateError(params: {
+  schemeStart: Date;
+  paymentType: string;
+  paymentMadeDate: Date;
+  today: Date;
+}): string | null {
+  const chosen = utcCalendarDay(params.schemeStart);
+  const today = utcCalendarDay(params.today);
+  const earliest = addUtcCalendarMonths(today, -1);
+  const latest = addUtcCalendarMonths(today, 1);
+  if (chosen.getTime() < earliest.getTime() || chosen.getTime() > latest.getTime()) {
+    return 'Scheme start date must be within one month before or after today';
+  }
+  const floor = schemeStartAvailabilityFloor(params.paymentType, params.paymentMadeDate);
+  if (chosen.getTime() < floor.getTime()) {
+    if (params.paymentType === 'CHEQUE') {
+      return 'Scheme start date cannot be before two days after the cheque date';
+    }
+    return 'Scheme start date cannot be before the payment date';
+  }
+  return null;
 }
 
 export function computeSchemeEndDateFromStart(startDate: Date): Date {

@@ -9,12 +9,18 @@ import { PolicyService } from './policy.service';
 import { PolicyLifecycleService } from './policy-lifecycle.service';
 import { PaymentMessagingService } from '../modules/messaging/payment-messaging.service';
 import { SupabaseService } from './supabase.service';
-import { PaymentType } from '@prisma/client';
+import { PaymentFrequency, PaymentType, Prisma } from '@prisma/client';
 import type {
   PostpaidMpesaLookupDto,
   PostpaidSchemePaymentCsvRow,
 } from '../dto/postpaid-scheme-payments/postpaid-scheme-payment.dto';
-import { parsePostpaidPaidDate } from '../utils/postpaid-scheme-dates.util';
+import {
+  derivePostpaidSchemeCoverageDates,
+  parsePostpaidPaidDate,
+  resolvePostpaidMemberPolicyDates,
+  schemeStartDateError,
+  type PostpaidSchemeDateFields,
+} from '../utils/postpaid-scheme-dates.util';
 
 const BUCKET = 'postpaid-scheme-payments';
 const CSV_REF_PREFIX = 'postpaid-';
@@ -423,6 +429,7 @@ export class PostpaidSchemePaymentService {
       paymentType: PaymentType;
       transactionReference: string;
       transactionDate: string;
+      schemeStartDate?: string;
     },
     csvBuffer: Buffer,
     createdBy: string,
@@ -461,7 +468,14 @@ export class PostpaidSchemePaymentService {
 
     const scheme = await this.prisma.scheme.findUnique({
       where: { id: schemeId },
-      select: { schemeName: true, id: true },
+      select: {
+        schemeName: true,
+        id: true,
+        startDate: true,
+        frequency: true,
+        paymentCadence: true,
+        packageSchemes: { select: { packageId: true }, take: 1 },
+      },
     });
     if (!scheme) {
       throw new NotFoundException(`Scheme ${schemeId} not found`);
@@ -490,6 +504,10 @@ export class PostpaidSchemePaymentService {
       throw new BadRequestException('transactionDate must be a valid date');
     }
 
+    const coverage = scheme.startDate
+      ? null
+      : await this.coverageForFirstPayment(scheme, body, transactionDate);
+
     const paymentSmsQueue: Array<{
       policyPaymentId: number;
       policyId: string;
@@ -498,6 +516,18 @@ export class PostpaidSchemePaymentService {
     }> = [];
 
     const created = await this.prisma.$transaction(async (tx) => {
+      if (coverage) {
+        await tx.scheme.update({
+          where: { id: schemeId },
+          data: {
+            startDate: coverage.startDate,
+            endDate: coverage.endDate,
+            nominalPaymentPeriodEndDate: coverage.nominalPaymentPeriodEndDate,
+          },
+        });
+        await this.applySchemeStartToMemberPolicies(tx, schemeId, coverage);
+      }
+
       const postpaid = await tx.postpaidSchemePayment.create({
         data: {
           schemeId,
@@ -671,5 +701,93 @@ export class PostpaidSchemePaymentService {
       createdAt: created.createdAt.toISOString(),
       updatedAt: created.updatedAt.toISOString(),
     };
+  }
+
+  private async coverageForFirstPayment(
+    scheme: {
+      frequency: PaymentFrequency | null;
+      paymentCadence: number | null;
+      packageSchemes: Array<{ packageId: number }>;
+    },
+    body: { paymentType: PaymentType; schemeStartDate?: string },
+    transactionDate: Date,
+  ): Promise<PostpaidSchemeDateFields> {
+    if (!body.schemeStartDate?.trim()) {
+      throw new BadRequestException(
+        'schemeStartDate is required when the scheme has no start date',
+      );
+    }
+    const schemeStart = new Date(body.schemeStartDate);
+    if (Number.isNaN(schemeStart.getTime())) {
+      throw new BadRequestException('schemeStartDate must be a valid date');
+    }
+    const dateError = schemeStartDateError({
+      schemeStart,
+      paymentType: body.paymentType,
+      paymentMadeDate: transactionDate,
+      today: new Date(),
+    });
+    if (dateError) {
+      throw new BadRequestException(dateError);
+    }
+
+    const packageId = scheme.packageSchemes[0]?.packageId;
+    if (!packageId || !scheme.frequency || !scheme.paymentCadence) {
+      throw new BadRequestException('Scheme payment frequency is not configured');
+    }
+    const frequency = await this.prisma.packagePaymentFrequency.findUnique({
+      where: {
+        packageId_frequency: {
+          packageId,
+          frequency: scheme.frequency,
+        },
+      },
+      select: { installmentCount: true },
+    });
+    if (!frequency || frequency.installmentCount <= 0) {
+      throw new BadRequestException(
+        'Package payment frequency installment count is required to set scheme dates',
+      );
+    }
+    return derivePostpaidSchemeCoverageDates({
+      startDate: schemeStart,
+      expectedInstallmentCount: frequency.installmentCount,
+      paymentCadence: scheme.paymentCadence,
+    });
+  }
+
+  private async applySchemeStartToMemberPolicies(
+    tx: Prisma.TransactionClient,
+    schemeId: number,
+    coverage: PostpaidSchemeDateFields,
+  ): Promise<void> {
+    const enrollments = await tx.packageSchemeCustomer.findMany({
+      where: { packageScheme: { schemeId } },
+      select: {
+        customerId: true,
+        createdAt: true,
+        packageScheme: { select: { packageId: true } },
+      },
+    });
+    for (const enrollment of enrollments) {
+      const dates = resolvePostpaidMemberPolicyDates({
+        schemeStartDate: coverage.startDate,
+        schemeEndDate: coverage.endDate,
+        schemeNominalPaymentPeriodEndDate: coverage.nominalPaymentPeriodEndDate,
+        memberJoinedAt: enrollment.createdAt,
+      });
+      if (!dates) continue;
+      await tx.policy.updateMany({
+        where: {
+          customerId: enrollment.customerId,
+          packageId: enrollment.packageScheme.packageId,
+        },
+        data: {
+          startDate: dates.startDate,
+          endDate: dates.endDate,
+          nominalPaymentPeriodEndDate: dates.nominalPaymentPeriodEndDate,
+        },
+      });
+    }
   }
 }
