@@ -40,6 +40,15 @@ export class UpdateBrandAmbassadorRequestDto {
   isActive?: boolean;
 
   @ApiProperty({
+    description: 'Whether this person is internal staff (unlocks non-agent portal roles)',
+    example: false,
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isStaff?: boolean;
+
+  @ApiProperty({
     description: 'User roles',
     example: ['brand_ambassador', 'customer_care'],
     type: [String],

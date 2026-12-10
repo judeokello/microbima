@@ -45,6 +45,12 @@ export class CreateBrandAmbassadorResponseDto {
   isActive: boolean;
 
   @ApiProperty({
+    description: 'Whether this person is internal staff',
+    example: false,
+  })
+  isStaff: boolean;
+
+  @ApiProperty({
     description: 'Creation timestamp',
     example: '2024-01-15T10:30:00Z',
   })

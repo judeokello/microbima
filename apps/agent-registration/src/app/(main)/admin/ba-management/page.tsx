@@ -12,7 +12,7 @@ import { getBrandAmbassadors, getPartners, BrandAmbassador, Partner } from '@/li
 import EditBADialog from './_components/edit-ba-dialog'
 import ChangePasswordDialog from './_components/change-password-dialog'
 
-type StatusTab = 'active' | 'archived'
+type StatusTab = 'active' | 'archived' | 'staff'
 
 export default function BAManagementPage() {
   const router = useRouter()
@@ -27,7 +27,7 @@ export default function BAManagementPage() {
   const [selectedBAForPassword, setSelectedBAForPassword] = useState<BrandAmbassador | null>(null)
 
   useEffect(() => {
-    loadData()
+    void loadData()
   }, [])
 
   const loadData = async () => {
@@ -57,6 +57,11 @@ export default function BAManagementPage() {
     [brandAmbassadors]
   )
 
+  const staffBrandAmbassadors = useMemo(
+    () => brandAmbassadors.filter((ba) => ba.isStaff === true),
+    [brandAmbassadors]
+  )
+
   const getPartnerName = (ba: BrandAmbassador) => {
     // Use partner data from BA record if available, otherwise fallback to partners list
     if (ba.partner) {
@@ -82,11 +87,11 @@ export default function BAManagementPage() {
   }
 
   const handleEditSuccess = () => {
-    loadData()
+    void loadData()
   }
 
   const handlePasswordSuccess = () => {
-    loadData()
+    void loadData()
   }
 
   const formatDate = (dateString: string) => {
@@ -95,6 +100,21 @@ export default function BAManagementPage() {
       month: 'short',
       day: 'numeric'
     })
+  }
+
+  const tabMeta: Record<StatusTab, { title: string; description: string }> = {
+    active: {
+      title: `Active Brand Ambassadors (${activeBrandAmbassadors.length})`,
+      description: 'View and manage active brand ambassadors',
+    },
+    archived: {
+      title: `Archived Brand Ambassadors (${archivedBrandAmbassadors.length})`,
+      description: 'View and manage archived brand ambassadors',
+    },
+    staff: {
+      title: `Staff (${staffBrandAmbassadors.length})`,
+      description: 'View and manage internal staff accounts',
+    },
   }
 
   const renderTable = (rows: BrandAmbassador[], emptyMessage: string, showRegisterCta: boolean) => {
@@ -203,16 +223,8 @@ export default function BAManagementPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>
-            {statusTab === 'active'
-              ? `Active Brand Ambassadors (${activeBrandAmbassadors.length})`
-              : `Archived Brand Ambassadors (${archivedBrandAmbassadors.length})`}
-          </CardTitle>
-          <CardDescription>
-            {statusTab === 'active'
-              ? 'View and manage active brand ambassadors'
-              : 'View and manage archived brand ambassadors'}
-          </CardDescription>
+          <CardTitle>{tabMeta[statusTab].title}</CardTitle>
+          <CardDescription>{tabMeta[statusTab].description}</CardDescription>
         </CardHeader>
         <CardContent>
           <Tabs
@@ -226,6 +238,9 @@ export default function BAManagementPage() {
               <TabsTrigger value="archived">
                 Archived ({archivedBrandAmbassadors.length})
               </TabsTrigger>
+              <TabsTrigger value="staff">
+                Staff ({staffBrandAmbassadors.length})
+              </TabsTrigger>
             </TabsList>
             <TabsContent value="active">
               {renderTable(
@@ -238,6 +253,13 @@ export default function BAManagementPage() {
               {renderTable(
                 archivedBrandAmbassadors,
                 'No archived brand ambassadors found',
+                false
+              )}
+            </TabsContent>
+            <TabsContent value="staff">
+              {renderTable(
+                staffBrandAmbassadors,
+                'No staff accounts found',
                 false
               )}
             </TabsContent>
