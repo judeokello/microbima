@@ -894,6 +894,7 @@ model Scheme {
   schemeTags               SchemeTag[]
   schemeContacts          SchemeContact[]
   postpaidSchemePayments   PostpaidSchemePayment[]
+  requisitionLines         RequisitionLine[]
 
   // Audit fields
   createdAt DateTime @default(now())
@@ -1853,4 +1854,266 @@ model PackageProvider {
   @@index([packageId])
   @@index([healthcareProviderId])
   @@map("package_providers")
+}
+
+// ============================================================
+// Staff Requisitions and Reimbursements
+// ============================================================
+
+/// Requisition/reimbursement submission types
+enum SubmissionType {
+  REQUISITION
+  REIMBURSEMENT
+}
+
+/// Requisition/reimbursement submission statuses
+enum SubmissionStatus {
+  DRAFT
+  PENDING_FIRST_APPROVAL
+  PENDING_FINANCE
+  READY_TO_PAY
+  PAID
+  WITHDRAWN
+}
+
+/// Line approval decisions
+enum LineDecision {
+  PENDING
+  APPROVED
+  DECLINED
+}
+
+/// Payout methods
+enum PayoutMethod {
+  MPESA
+  CHEQUE
+}
+
+/// Requisition purpose (normalized dedupe)
+model RequisitionPurpose {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String // Display spelling (first writer)
+  nameNormalized  String   @unique // trim + lowercase
+  isActive        Boolean  @default(true)
+
+  // Relations
+  lines RequisitionLine[]
+
+  // Audit
+  createdAt DateTime @default(now())
+  createdBy String? // User ID
+
+  @@index([isActive])
+  @@map("requisition_purposes")
+}
+
+/// Requisition/reimbursement submission header
+model RequisitionSubmission {
+  id                          String           @id @default(uuid()) @db.Uuid
+  shortNumber                 String?          @unique // RQ-YYYY-####
+  type                        SubmissionType
+  status                      SubmissionStatus @default(DRAFT)
+  authorUserId                String           @db.Uuid
+  neededByDate                DateTime?        @db.Date
+  namedFirstApproverUserId    String?          @db.Uuid
+  schemeInactiveAny           Boolean?         @default(false) // Denormalized helper
+
+  // Timestamps
+  submittedAt                 DateTime?
+  firstApprovalCompletedAt    DateTime?
+  financeApprovalCompletedAt  DateTime?
+  paidAt                      DateTime?
+  createdAt                   DateTime         @default(now())
+  updatedAt                   DateTime         @updatedAt
+
+  // Relations
+  lines      RequisitionLine[]
+  files      RequisitionFile[]
+  payout     RequisitionPayout?
+  nudges     RequisitionNudge[]
+  activities RequisitionActivityEvent[]
+
+  @@index([authorUserId, createdAt(sort: Desc)])
+  @@index([status, submittedAt])
+  @@index([shortNumber])
+  @@map("requisition_submissions")
+}
+
+/// Requisition/reimbursement line item
+model RequisitionLine {
+  id                      String       @id @default(uuid()) @db.Uuid
+  submissionId            String       @db.Uuid
+  amountKes               Int // Whole shillings > 0
+  purposeId               String       @db.Uuid
+  description             String
+  schemeId                Int
+  schemeNameAtSubmit      String?
+  schemeInactiveAtSubmit  Boolean?
+
+  // First approval
+  firstDecision    LineDecision @default(PENDING)
+  firstDecisionBy  String?      @db.Uuid
+  firstDecisionAt  DateTime?
+  firstDeclineNote String?
+
+  // Finance approval
+  financeDecision    LineDecision @default(PENDING)
+  financeDecisionBy  String?      @db.Uuid
+  financeDecisionAt  DateTime?
+  financeDeclineNote String?
+
+  sortOrder Int @default(0)
+
+  // Relations
+  submission RequisitionSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  purpose    RequisitionPurpose    @relation(fields: [purposeId], references: [id], onDelete: Restrict)
+  scheme     Scheme                @relation(fields: [schemeId], references: [id], onDelete: Restrict)
+  activities RequisitionActivityEvent[]
+
+  @@index([submissionId])
+  @@index([purposeId])
+  @@index([schemeId])
+  @@index([firstDecision])
+  @@index([financeDecision])
+  @@map("requisition_lines")
+}
+
+/// Requisition/reimbursement file attachment
+model RequisitionFile {
+  id               String   @id @default(uuid()) @db.Uuid
+  submissionId     String   @db.Uuid
+  originalFileName String
+  mimeType         String   @db.VarChar(100)
+  sizeBytes        Int
+  storageBucket    String   @default("requisition-documents")
+  storagePath      String // {submissionId}/{fileId}
+
+  // Relations
+  submission RequisitionSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  // Audit
+  createdAt DateTime @default(now())
+  createdBy String? // User ID
+
+  @@index([submissionId])
+  @@map("requisition_files")
+}
+
+/// Requisition/reimbursement payout record
+model RequisitionPayout {
+  id              String        @id @default(uuid()) @db.Uuid
+  submissionId    String        @unique @db.Uuid
+  method          PayoutMethod
+  amountKes       Int // Sum of finance-approved lines
+  paidAt          DateTime
+  payeeName       String
+  mpesaReference  String?
+  mpesaPhone      String?
+  chequeNumber    String?
+  chequeDate      DateTime?     @db.Date // Date written on cheque
+  recordedBy      String        @db.Uuid
+
+  // Relations
+  submission RequisitionSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@map("requisition_payouts")
+}
+
+/// Approval setup (singleton or system_settings keys)
+model RequisitionApprovalSetup {
+  id                             Int       @id @default(1)
+  financeStandInUserId           String?   @db.Uuid
+  ceoOwnFirstApproverUserId      String?   @db.Uuid
+  financeOwnSecondApproverUserId String?   @db.Uuid
+  ceoUnavailable                 Boolean   @default(false)
+  ceoUnavailableFrom             DateTime?
+  ceoUnavailableTo               DateTime?
+  smsNudgeEnabled                Boolean   @default(false)
+
+  updatedAt DateTime @updatedAt
+  updatedBy String? // User ID
+
+  @@map("requisition_approval_setup")
+}
+
+/// Nudge reminder
+model RequisitionNudge {
+  id           String  @id @default(uuid()) @db.Uuid
+  submissionId String  @db.Uuid
+  createdBy    String  @db.Uuid // Finance user
+  targetUserId String  @db.Uuid // Who owes first decision
+  note         String
+
+  emailSent    Boolean   @default(false)
+  emailSentAt  DateTime?
+  emailFailure String?
+
+  smsSent    Boolean   @default(false)
+  smsSentAt  DateTime?
+  smsFailure String?
+
+  // Relations
+  submission RequisitionSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([submissionId])
+  @@index([targetUserId])
+  @@map("requisition_nudges")
+}
+
+/// Activity/audit event log (accepted D3: sibling table)
+model RequisitionActivityEvent {
+  id           String  @id @default(uuid()) @db.Uuid
+  entityType   String // REQUISITION_SUBMISSION | LINE | FILE | PAYOUT | SETUP | NOTIFICATION | NUDGE
+  submissionId String? @db.Uuid
+  lineId       String? @db.Uuid
+  actorUserId  String  @db.Uuid
+  fromState    String?
+  toState      String?
+  reason       String?
+  correlationId String?
+  metadata     Json? // Optional JSON metadata
+
+  // Relations
+  submission RequisitionSubmission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  line       RequisitionLine?       @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([submissionId, createdAt])
+  @@index([lineId])
+  @@index([actorUserId])
+  @@index([entityType])
+  @@map("requisition_activity_events")
+}
+
+/// Short number counter (yearly)
+model RequisitionNumberCounter {
+  year      Int @id
+  lastValue Int @default(0)
+
+  updatedAt DateTime @updatedAt
+
+  @@map("requisition_number_counters")
+}
+
+/// Action token for email approve/decline links (US6)
+model RequisitionActionToken {
+  id           String   @id @default(uuid()) @db.Uuid
+  token        String   @unique // Opaque one-time token
+  submissionId String   @db.Uuid
+  action       String // APPROVE | DECLINE
+  targetUserId String   @db.Uuid // Who can use this token
+  used         Boolean  @default(false)
+  usedAt       DateTime?
+  expiresAt    DateTime // 7 days from creation
+
+  createdAt DateTime @default(now())
+
+  @@index([submissionId])
+  @@index([targetUserId])
+  @@map("requisition_action_tokens")
 }

@@ -1,0 +1,425 @@
+openapi: 3.0.3
+info:
+  title: Staff Requisitions Internal API
+  version: 0.1.0
+  description: |
+    Internal Nest API contracts for staff requisitions and reimbursements.
+    Auth: staff Bearer (Supabase JWT). Errors use project standard `error.status` shape.
+    Exact path prefix may match existing `/internal/...` conventions at implement time.
+servers:
+  - url: /internal
+tags:
+  - name: Requisitions
+  - name: Purposes
+  - name: Setup
+  - name: Dashboard
+paths:
+  /requisitions:
+    get:
+      tags: [Requisitions]
+      summary: List submissions (scoped by role)
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, default: 15, maximum: 15 }
+        - in: query
+          name: list
+          schema:
+            type: string
+            enum: [all, waiting_first, approved, waiting_finance, declined, ready_to_pay, mine]
+        - in: query
+          name: submittedFrom
+          schema: { type: string, format: date }
+        - in: query
+          name: submittedTo
+          schema: { type: string, format: date }
+        - in: query
+          name: authorUserId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: schemeId
+          schema: { type: integer }
+        - in: query
+          name: purposeId
+          schema: { type: string }
+      responses:
+        '200':
+          description: Paginated list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SubmissionSummary' }
+                  meta:
+                    type: object
+                    properties:
+                      page: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+    post:
+      tags: [Requisitions]
+      summary: Create draft (requires requisition role)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDraftRequest' }
+      responses:
+        '201':
+          description: Draft created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SubmissionDetail' }
+
+  /requisitions/{id}:
+    get:
+      tags: [Requisitions]
+      summary: Get submission detail (RBAC)
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '200':
+          description: Detail including lines, files metadata, activity (if allowed)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SubmissionDetail' }
+    patch:
+      tags: [Requisitions]
+      summary: Edit draft or editable lines
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateSubmissionRequest' }
+      responses:
+        '200':
+          description: Updated
+    delete:
+      tags: [Requisitions]
+      summary: Delete own draft
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '204':
+          description: Deleted
+
+  /requisitions/{id}/submit:
+    post:
+      tags: [Requisitions]
+      summary: Submit draft (assigns short number on first submit)
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                namedFirstApproverUserId:
+                  type: string
+                  format: uuid
+                  description: Required when CEO is unavailable (staff / finance-own cases)
+      responses:
+        '200':
+          description: Submitted
+
+  /requisitions/{id}/withdraw:
+    post:
+      tags: [Requisitions]
+      summary: Withdraw before any first decision
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '200':
+          description: Back to draft
+
+  /requisitions/{id}/decisions:
+    post:
+      tags: [Requisitions]
+      summary: Confirm line decisions (first or finance stage)
+      description: Never apply on GET. Body lists per-line approve/decline + notes.
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmDecisionsRequest' }
+      responses:
+        '200':
+          description: Decisions saved (first-wins concurrency)
+
+  /requisitions/{id}/payout:
+    post:
+      tags: [Requisitions]
+      summary: Record payout (finance user only)
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordPayoutRequest' }
+      responses:
+        '200':
+          description: Paid and closed
+
+  /requisitions/{id}/nudge:
+    post:
+      tags: [Requisitions]
+      summary: Nudge current first approver (finance)
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string }
+      responses:
+        '200':
+          description: Nudge recorded; email/SMS best-effort
+
+  /requisitions/{id}/files:
+    post:
+      tags: [Requisitions]
+      summary: Upload file (multipart)
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+      responses:
+        '201':
+          description: File metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/FileMeta' }
+
+  /requisitions/{id}/files/{fileId}/download-url:
+    post:
+      tags: [Requisitions]
+      summary: Issue short-lived signed download URL after RBAC
+      description: |
+        Preferred flow (research R4). TTL and proxy-vs-redirect deferred (D1–D2).
+      parameters:
+        - $ref: '#/components/parameters/SubmissionId'
+        - in: path
+          name: fileId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Signed URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      url: { type: string, format: uri }
+                      expiresAt: { type: string, format: date-time }
+
+  /requisition-purposes:
+    get:
+      tags: [Purposes]
+      summary: List active purposes for dropdown
+      responses:
+        '200':
+          description: Purposes
+    post:
+      tags: [Purposes]
+      summary: Add purpose (normalized unique)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        '201':
+          description: Created or existing returned
+
+  /requisition-setup:
+    get:
+      tags: [Setup]
+      summary: Get approval setup (finance; stand-in sees unavailable fields)
+      responses:
+        '200':
+          description: Setup
+    put:
+      tags: [Setup]
+      summary: Update setup (finance full; stand-in unavailable only)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApprovalSetup' }
+      responses:
+        '200':
+          description: Updated
+
+  /requisition-dashboard/staff:
+    get:
+      tags: [Dashboard]
+      summary: Personal dashboard for author
+      responses:
+        '200':
+          description: Counts, totals, latest
+
+  /requisition-dashboard/company:
+    get:
+      tags: [Dashboard]
+      summary: Company dashboard (CEO, finance, finance stand-in)
+      responses:
+        '200':
+          description: Queues, 48h slow list, week-on-week timing
+
+components:
+  parameters:
+    SubmissionId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    CreateDraftRequest:
+      type: object
+      required: [type, lines]
+      properties:
+        type:
+          type: string
+          enum: [REQUISITION, REIMBURSEMENT]
+        neededByDate:
+          type: string
+          format: date
+          nullable: true
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/LineInput' }
+
+    UpdateSubmissionRequest:
+      type: object
+      properties:
+        neededByDate:
+          type: string
+          format: date
+          nullable: true
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/LineInput' }
+
+    LineInput:
+      type: object
+      required: [amountKes, purposeId, description, schemeId]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Present when updating existing line
+        amountKes:
+          type: integer
+          minimum: 1
+        purposeId: { type: string }
+        description: { type: string, minLength: 1 }
+        schemeId: { type: integer }
+
+    ConfirmDecisionsRequest:
+      type: object
+      required: [stage, lines]
+      properties:
+        stage:
+          type: string
+          enum: [FIRST, FINANCE]
+        lines:
+          type: array
+          items:
+            type: object
+            required: [lineId, decision]
+            properties:
+              lineId: { type: string, format: uuid }
+              decision:
+                type: string
+                enum: [APPROVED, DECLINED]
+              declineNote:
+                type: string
+                description: Required when DECLINED
+
+    RecordPayoutRequest:
+      type: object
+      required: [method, paidAt, payeeName]
+      properties:
+        method:
+          type: string
+          enum: [MPESA, CHEQUE]
+        paidAt: { type: string, format: date-time }
+        payeeName: { type: string }
+        mpesaReference: { type: string }
+        mpesaPhone: { type: string }
+        chequeNumber: { type: string }
+        chequeDate: { type: string, format: date }
+
+    ApprovalSetup:
+      type: object
+      properties:
+        financeStandInUserId: { type: string, format: uuid }
+        ceoOwnFirstApproverUserId: { type: string, format: uuid }
+        financeOwnSecondApproverUserId: { type: string, format: uuid }
+        ceoUnavailable: { type: boolean }
+        ceoUnavailableFrom: { type: string, format: date, nullable: true }
+        ceoUnavailableTo: { type: string, format: date, nullable: true }
+        smsNudgeEnabled: { type: boolean }
+
+    FileMeta:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        originalFileName: { type: string }
+        mimeType: { type: string }
+        sizeBytes: { type: integer }
+        storagePath: { type: string }
+
+    SubmissionSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        shortNumber: { type: string, nullable: true }
+        type: { type: string }
+        status: { type: string }
+        authorUserId: { type: string, format: uuid }
+        submittedAt: { type: string, format: date-time, nullable: true }
+        totalAmountKes: { type: integer }
+        hasInactiveScheme: { type: boolean }
+
+    SubmissionDetail:
+      allOf:
+        - $ref: '#/components/schemas/SubmissionSummary'
+        - type: object
+          properties:
+            neededByDate: { type: string, format: date, nullable: true }
+            lines: { type: array, items: { type: object } }
+            files: { type: array, items: { $ref: '#/components/schemas/FileMeta' } }
+            payout: { type: object, nullable: true }
+            timestamps: { type: object }
+            activity: { type: array, items: { type: object } }

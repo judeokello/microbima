@@ -320,6 +320,17 @@ export default function EditBADialog({
                       Registration Admin (can manage Agents and resolve MRs)
                     </Label>
                   </div>
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="requisition"
+                      checked={formData.roles.includes(ROLES.REQUISITION)}
+                      onCheckedChange={(checked) => handleRoleToggle(ROLES.REQUISITION, checked as boolean)}
+                      disabled={formData.roles.length === 1 && formData.roles.includes(ROLES.REQUISITION)}
+                    />
+                    <Label htmlFor="requisition" className="text-sm font-normal">
+                      Requisition (can create staff requisitions and reimbursements)
+                    </Label>
+                  </div>
                   {isBootstrap && (
                     <div className="flex items-center space-x-2">
                       <Checkbox
@@ -335,7 +346,7 @@ export default function EditBADialog({
                   )}
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Select one or more roles. User must have at least one role. Pair Customer Care with Agent for care users.
+                  Select one or more roles. User must have at least one role. Pair Customer Care with Agent for care users. CEO and finance roles are assigned outside this screen.
                 </p>
               </>
             )}

@@ -64,6 +64,7 @@ import { RootOnlyGuard } from './guards/root-only.guard';
 import { BAAuthorizationGuard } from './guards/ba-authorization.guard';
 import { MessagingModule } from './modules/messaging/messaging.module';
 import { CustomerPortalModule } from './modules/customer-portal/customer-portal.module';
+import { RequisitionsModule } from './modules/requisitions/requisitions.module';
 import { PaymentStatusGateway } from './gateways/payment-status.gateway';
 import { LctSyncService } from './modules/lct/lct-sync.service';
 import { LctExportService } from './modules/lct/lct-export.service';
@@ -90,6 +91,7 @@ import { IdNumberRevealService } from './services/id-number-reveal.service';
     PrismaModule,
     MessagingModule,
     CustomerPortalModule,
+    RequisitionsModule,
   ],
   controllers: [AppController, CustomerController, InternalCustomerController, InternalPartnerManagementController, PublicPartnerManagementController, SupabaseTestController, ConnectionMonitorController, SosController, AgentRegistrationController, BootstrapController, ProductManagementController, PolicyController, PolicyLifecycleController, PolicyLifecycleOpsController, UnderwriterController, UserController, MpesaPaymentsController, MpesaIpnController, MpesaStkPushController, MpesaStkPushPublicController, RecoveryController, TestCustomersController, InternalLctExportsController, HealthcareProvidersController],
   providers: [AppService, ExternalIntegrationsService, CustomerService, PartnerManagementService, SupabaseService, SosService, AgentRegistrationService, MissingRequirementService, ProductManagementService, PackagePricingService, PolicyService, AdditionalPolicyService, PolicyLifecycleService, PolicyLifecycleJobService, WaitingPeriodCompletionService, EntityStatusChangeService, UnderwriterService, MpesaPaymentsService, PaymentAccountNumberService, SchemeContactService, PostpaidSchemePaymentService, MpesaIpnService, MpesaStkPushService, MpesaDarajaApiService, MpesaErrorMapperService, TestCustomersService, BootstrapUserService, IpWhitelistGuard, RootOnlyGuard, BAAuthorizationGuard, PaymentStatusGateway, PremiumStatementService, LctSyncService, LctExportService, LctStorageService, HealthcareProviderService, IdNumberRevealService],

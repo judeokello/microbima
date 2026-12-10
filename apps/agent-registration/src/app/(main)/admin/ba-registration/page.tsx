@@ -320,6 +320,16 @@ export default function BARegistrationPage() {
                     Registration Admin (can manage Agents and resolve MRs)
                   </Label>
                 </div>
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="requisition"
+                    checked={formData.roles.includes(ROLES.REQUISITION)}
+                    onCheckedChange={(checked) => handleRoleToggle(ROLES.REQUISITION, checked as boolean)}
+                  />
+                  <Label htmlFor="requisition" className="text-sm font-normal">
+                    Requisition (can create staff requisitions and reimbursements)
+                  </Label>
+                </div>
                 {isBootstrap && (
                   <div className="flex items-center space-x-2">
                     <Checkbox
@@ -334,7 +344,7 @@ export default function BARegistrationPage() {
                 )}
               </div>
               <p className="text-sm text-muted-foreground">
-                Select one or more roles. Agent role is required for customer registration; pair Customer Care with Agent for care users.
+                Select one or more roles. Agent role is required for customer registration; pair Customer Care with Agent for care users. CEO and finance roles are assigned outside this screen.
               </p>
             </div>
 

@@ -75,6 +75,7 @@ export interface AppConfig {
     // Attachments (Supabase Storage)
     supabaseMessagingAttachmentsBucket: string;
     supabaseLctCustomerExportsBucket: string;
+    supabaseRequisitionDocumentsBucket: string;
   };
 }
 
@@ -160,6 +161,8 @@ export class ConfigurationService extends BaseConfigurationService implements On
         africasTalkingSenderId: process.env.AFRICAS_TALKING_SENDER_ID ?? '',
         supabaseMessagingAttachmentsBucket: process.env.SUPABASE_MESSAGING_ATTACHMENTS_BUCKET ?? 'messaging-attachments',
         supabaseLctCustomerExportsBucket: process.env.SUPABASE_LCT_CUSTOMER_EXPORTS_BUCKET ?? 'lct_customer_exports',
+        supabaseRequisitionDocumentsBucket:
+          process.env.SUPABASE_REQUISITION_DOCUMENTS_BUCKET ?? 'requisition-documents',
       },
     };
   }
@@ -378,6 +381,7 @@ export class ConfigurationService extends BaseConfigurationService implements On
       africasTalkingSenderId: '',
       supabaseMessagingAttachmentsBucket: 'messaging-attachments',
       supabaseLctCustomerExportsBucket: 'lct_customer_exports',
+      supabaseRequisitionDocumentsBucket: 'requisition-documents',
     };
   }
 
