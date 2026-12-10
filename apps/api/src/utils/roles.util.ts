@@ -7,6 +7,9 @@ export const AppRoles = {
   SETUP_ADMIN: 'setup_admin',
   CUSTOMER_CARE: 'customer_care',
   CUSTOMER: 'customer',
+  REQUISITION: 'requisition',
+  CEO: 'ceo',
+  FINANCE: 'finance',
 } as const;
 
 export type AppRole = (typeof AppRoles)[keyof typeof AppRoles];

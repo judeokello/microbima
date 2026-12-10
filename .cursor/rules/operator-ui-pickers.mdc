@@ -1,0 +1,40 @@
+---
+description: Operator-facing UI must use labeled pickers, never raw UUID/PK text fields for entity selection.
+alwaysApply: true
+---
+
+# Operator-Facing Selection UI
+
+Constitution Principle IX. Applies to Agent Registration, admin portals, and any staff/operator screen.
+
+## Rule
+
+**Never** ask operators to type or paste database primary keys, foreign keys, or Auth user UUIDs to choose a person, scheme, purpose, partner, or other domain entity.
+
+## Required pattern
+
+1. **UI**: Select / combobox / searchable picker showing a human label (`displayName`, scheme name, purpose name, etc.).
+2. **API**: Persist and send the stable ID in the request body only; IDs are implementation detail, not the input UX.
+3. **Candidates**: Expose a list/candidates endpoint the signed-in role may call. Do not rely on Studio, SQL, or DB access.
+4. **Reads**: Prefer resolving IDs to labels in detail/activity/audit views operators read.
+
+## Forbidden
+
+- Placeholders like `Enter user UUID`, `user ID`, or free-text fields whose only purpose is pasting a key
+- Shipping “temporary” UUID inputs for setup, approvers, filters, or assignment flows
+- Using admin-only BA list endpoints for finance/staff pickers when those roles cannot call them—add an authorized candidates API instead
+
+## Examples
+
+- ✅ Requisition setup: stand-in / CEO-own / finance-own approvers via `/internal/requisition-setup/candidates` + Select by display name
+- ✅ Named first approver when CEO unavailable: same candidates picker
+- ❌ Text input for `financeStandInUserId` UUID
+- ❌ Asking finance to copy a user id from Supabase Studio
+
+## Spec / review checklist
+
+When specifying or implementing portal features that reference another entity:
+
+- [ ] Spec/FR mentions picker (or search) by label, not “enter UUID”
+- [ ] Tasks include candidate list API (if missing) + Select UI
+- [ ] No operator-facing UUID/PK text fields in the PR

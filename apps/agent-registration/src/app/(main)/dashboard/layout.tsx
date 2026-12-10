@@ -9,7 +9,7 @@ import { useBAStatusCheck } from '@/hooks/useBAStatusCheck';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { LogOut, User, Settings, Search, Home, UserPlus, ClipboardList, Menu, RefreshCw, Hospital, ClipboardPen, MessageSquare, Layers } from 'lucide-react';
+import { LogOut, User, Settings, Search, Home, UserPlus, ClipboardList, Menu, RefreshCw, Hospital, ClipboardPen, MessageSquare, Layers, Wallet } from 'lucide-react';
 import { ExpandableNavGroup } from '@/components/messaging/expandable-nav-group';
 
 export default function DashboardLayout({
@@ -17,7 +17,17 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, userMetadata, isBrandAmbassador, isAdmin, isCustomerCare, isRegistrationAdmin, signOut, loading } = useAuth();
+  const {
+    user,
+    userMetadata,
+    isBrandAmbassador,
+    isAdmin,
+    isCustomerCare,
+    isRegistrationAdmin,
+    canAccessRequisitions,
+    signOut,
+    loading,
+  } = useAuth();
   const pathname = usePathname();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -145,6 +155,19 @@ export default function DashboardLayout({
             },
           ]}
         />
+
+        {canAccessRequisitions && (
+          <Link
+            href="/requisitions"
+            className={`flex items-center px-3 py-2 rounded-md hover:bg-white/10 transition-colors ${
+              pathname?.startsWith('/requisitions') ? 'bg-white/10' : ''
+            }`}
+            onClick={() => isMobile && setSidebarOpen(false)}
+          >
+            <Wallet className="h-4 w-4 mr-2" />
+            Requisitions
+          </Link>
+        )}
 
         {isCustomerCare && !isAdmin && (
           <Link

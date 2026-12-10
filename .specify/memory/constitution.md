@@ -1,16 +1,18 @@
 <!--
 Sync Impact Report:
-Version: 1.1.0 → 1.2.0 (MINOR - Principle VII / Security: Supabase public-schema RLS lockdown + auto-enable for new tables)
+Version: 2.0.0 → 2.1.0 (MINOR - Principle IX: Operator UI pickers; no raw DB/Auth IDs in operator-facing forms)
+Prior: 1.2.0 → 2.0.0 (MAJOR - Principle VII / Security: Authentik removed; Supabase Auth is the sole portal/API user auth)
+Prior: 1.1.0 → 1.2.0 (MINOR - Principle VII / Security: Supabase public-schema RLS lockdown + auto-enable for new tables)
 Prior: 1.0.0 → 1.1.0 (MINOR - Principle VII / Security: scoped Supabase Auth for customer self-service)
 Prior: 0.0.0 → 1.0.0 (MAJOR - Initial constitution creation)
-Modified Principles: VII. Security (RLS / Data API)
-Added Sections: N/A
+Modified Principles: N/A (titles unchanged)
+Added Sections: IX. Operator-Facing Selection UI (NON-NEGOTIABLE)
 Removed Sections: N/A
 Templates Requiring Updates:
   ✅ plan-template.md - Constitution Check remains compatible
-  ✅ spec-template.md - No direct constitution references, compatible
-  ✅ tasks-template.md - No direct constitution references, compatible
-Follow-up TODOs: None
+  ✅ spec-template.md - Compatible; new features should reflect picker UX in UI/FR text
+  ✅ tasks-template.md - Compatible
+Follow-up TODOs: Align agent Cursor rule `.cursor/rules/operator-ui-pickers.mdc` with this principle (same amendment)
 -->
 
 # MicroBima Constitution
@@ -47,13 +49,29 @@ Node.js >= 18.0.0, pnpm >= 8.0.0, PostgreSQL database, NestJS 11.x for backend, 
 
 ### VII. Security
 
-OIDC/OAuth2 authentication via **Authentik** for staff and partner-facing contexts. **Customer self-service** at `/self/customer` in the Agent Registration app **MAY** use **Supabase Auth** (JWT to the internal API), including **six-digit chosen PINs** after first-time setup (Supabase minimum password length), without replacing Authentik for those primary flows. API key authentication for partner APIs. Role-based access control. Encrypted data at rest and in transit. These security measures protect sensitive customer and business data.
+**Supabase Auth** is the sole user authentication mechanism for portal and staff/partner-facing web contexts (JWT validated by the Internal API). Customer self-service at `/self/customer` in the Agent Registration app uses the same Supabase Auth path, including **six-digit chosen PINs** after first-time setup (Supabase minimum password length). API key authentication for partner APIs. Role-based access control. Encrypted data at rest and in transit. These security measures protect sensitive customer and business data.
 
 **Supabase / Postgres Row Level Security (NON-NEGOTIABLE):** All tables in the `public` schema MUST have RLS enabled. Application data access is via NestJS + Prisma (privileged DB role) and server-side `service_role` clients, which bypass RLS. The Supabase Data API roles (`anon`, `authenticated`) MUST NOT receive open table access. Do **not** add permissive `USING (true)` policies for those roles unless a table is intentionally exposed through PostgREST. Do **not** use `FORCE ROW LEVEL SECURITY` on application tables (it would break Prisma). New `public` tables MUST inherit RLS via the database event trigger installed by migration `enable_rls_on_public_tables` (`ensure_rls_on_public_tables` / `public.rls_auto_enable()`); agents and humans MUST NOT disable that trigger.
 
 ### VIII. Monitoring & Observability
 
 Sentry for error tracking. Correlation IDs for request tracing. External instrumentation calls MUST be asynchronous (message queue preferred) to avoid impacting service performance. This enables effective debugging and performance monitoring without degrading user experience.
+
+### IX. Operator-Facing Selection UI (NON-NEGOTIABLE)
+
+Portal and admin screens used by operators (finance, CEO, staff, registration admins, and similar roles) MUST NOT require typing or pasting database primary keys, foreign keys, or Auth user UUIDs to select people, schemes, purposes, partners, or other domain entities.
+
+**MUST:**
+- Present labeled pickers (searchable select, combobox, or equivalent) that show human-readable labels (display name, scheme name, purpose name, etc.)
+- Persist and transmit stable IDs only in API payloads and storage; IDs MUST NOT be the primary operator input affordance
+- Provide candidate list APIs (or reuse existing list endpoints) that the signed-in operator role is authorized to call—do not depend on operators having database or Studio access
+- Prefer resolving IDs to labels in read/detail/activity views where an operator is expected to understand who or what is referenced
+
+**MUST NOT:**
+- Ship free-text fields whose placeholder or label asks for a UUID, “user ID”, or other opaque key as the way to choose a related entity
+- Treat “paste UUID from Studio/SQL” as an acceptable operator workflow for production features
+
+Rationale: Operators do not have (and MUST NOT need) database access. Raw IDs are error-prone and block usable workflows (e.g. approval setup, named approvers). Specs, plans, and tasks MUST encode picker UX; implementation MUST not regress to UUID text inputs.
 
 ## Technology Constraints
 
@@ -66,7 +84,7 @@ Sentry for error tracking. Correlation IDs for request tracing. External instrum
 
 ## Security Requirements
 
-- **Authentication**: OIDC/OAuth2 via Authentik for staff/partner contexts; Supabase Auth for the customer self-service portal (`specs/001-customer-self-service`), with PIN policy set in Supabase for the chosen **six-digit** member PIN (minimum password length)
+- **Authentication**: Supabase Auth (JWT to the Internal API) for staff, partner, BA portal, and customer self-service contexts; customer self-service PIN policy is the chosen **six-digit** member PIN (Supabase minimum password length). Do **not** introduce Authentik or a second IdP for these flows.
 - **API Security**: API key authentication for partner APIs
 - **Authorization**: Role-based access control (RBAC)
 - **Supabase RLS**: RLS enabled on all `public` tables; Data API lockdown (no open `anon`/`authenticated` policies); auto-enable via DB event trigger for new tables
@@ -100,6 +118,7 @@ Sentry for error tracking. Correlation IDs for request tracing. External instrum
 - Partner API keys are SHA-256 hashed
 - Agent registrations track brand ambassadors and payouts
 - KYC verification required before policy activation
+- Operator-facing selection of people and domain entities uses labeled pickers, not raw UUIDs/PKs (see Principle IX)
 
 ## Governance
 
@@ -115,4 +134,4 @@ This constitution supersedes all other development practices and coding standard
 
 Complexity introduced that violates principles MUST be justified in code reviews with explicit reasoning for why simpler alternatives were rejected.
 
-**Version**: 1.2.0 | **Ratified**: 2025-11-27 | **Last Amended**: 2026-08-09
+**Version**: 2.1.0 | **Ratified**: 2025-11-27 | **Last Amended**: 2026-12-10

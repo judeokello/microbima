@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { ValidationException } from '../exceptions/validation.exception';
 import { normalizePhoneNumber } from '../utils/phone-number.util';
 import { assertCanGrantSetupAdmin } from '../utils/setup-admin-role.util';
+import { validateRequisitionRoleAssignment } from '../utils/requisition-roles.util';
 import { BootstrapUserService } from './bootstrap-user.service';
 import { Partner } from '../entities/partner.entity';
 import { PartnerApiKey } from '../entities/partner-api-key.entity';
@@ -482,6 +483,10 @@ export class PartnerManagementService {
       previousRoles: [],
     });
 
+    // Validate requisition role assignments (CEO ≠ finance, etc.)
+    // Note: We don't have userId yet, so we pass empty string for validation
+    validateRequisitionRoleAssignment('', brandAmbassadorData.roles);
+
     // Combine first and last name into displayName
     const displayName = `${brandAmbassadorData.firstName} ${brandAmbassadorData.lastName}`.trim();
 
@@ -924,6 +929,9 @@ export class PartnerManagementService {
           rolesBeingSet: updateData.roles,
           previousRoles,
         });
+
+        // Validate requisition role assignments (CEO ≠ finance, etc.)
+        validateRequisitionRoleAssignment(existingBA.userId, updateData.roles);
 
         const updatedMetadata = {
           roles: updateData.roles,

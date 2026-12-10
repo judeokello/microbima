@@ -3804,3 +3804,341 @@ export async function downloadPackageProvidersCsv(packageId: number): Promise<Bl
   }
   return response.blob()
 }
+
+// ---------- Staff Requisitions (stubs; wired in later tasks) ----------
+
+function requisitionsBaseUrl(): string {
+  return `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/requisitions`
+}
+
+function requisitionPurposesBaseUrl(): string {
+  return `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/requisition-purposes`
+}
+
+function requisitionSetupBaseUrl(): string {
+  return `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/requisition-setup`
+}
+
+function requisitionDashboardBaseUrl(): string {
+  return `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/requisition-dashboard`
+}
+
+export async function listRequisitions(params?: Record<string, string | number | undefined>): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const qs = new URLSearchParams()
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== '') qs.set(k, String(v))
+    }
+  }
+  const q = qs.toString()
+  const response = await fetch(`${requisitionsBaseUrl()}${q ? `?${q}` : ''}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-list-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to list requisitions: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function createRequisitionDraft(body: unknown): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(requisitionsBaseUrl(), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-create-${Date.now()}`,
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`Failed to create draft: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function getRequisition(id: string): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-get-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to get requisition: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function updateRequisitionDraft(id: string, body: unknown): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-patch-${Date.now()}`,
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`Failed to update draft: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function deleteRequisitionDraft(id: string): Promise<void> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-del-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to delete draft: HTTP ${response.status}`)
+}
+
+export async function submitRequisition(id: string, body?: unknown): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}/submit`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-submit-${Date.now()}`,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  if (!response.ok) throw new Error(`Failed to submit: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function withdrawRequisition(id: string): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}/withdraw`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-withdraw-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to withdraw: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function decideRequisitionLines(id: string, body: unknown): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}/decisions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-decide-${Date.now()}`,
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`Failed to decide lines: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function recordRequisitionPayout(id: string, body: unknown): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}/payout`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-payout-${Date.now()}`,
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`Failed to record payout: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function uploadRequisitionFile(id: string, file: File): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const form = new FormData()
+  form.append('file', file)
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}/files`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-file-${Date.now()}`,
+    },
+    body: form,
+  })
+  if (!response.ok) throw new Error(`Failed to upload file: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function getRequisitionFileDownloadUrl(id: string, fileId: string): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}/files/${fileId}/download-url`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-dl-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to get download URL: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function listRequisitionPurposes(): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(requisitionPurposesBaseUrl(), {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-purposes-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to list purposes: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function createRequisitionPurpose(name: string): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(requisitionPurposesBaseUrl(), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-purpose-create-${Date.now()}`,
+    },
+    body: JSON.stringify({ name }),
+  })
+  if (!response.ok) throw new Error(`Failed to create purpose: HTTP ${response.status}`)
+  return response.json()
+}
+
+export interface RequisitionApproverCandidate {
+  userId: string
+  displayName: string
+  phoneNumber: string | null
+  roles: string[]
+}
+
+export async function getRequisitionSetup(): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(requisitionSetupBaseUrl(), {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-setup-get-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to get setup: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function listRequisitionApproverCandidates(): Promise<RequisitionApproverCandidate[]> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionSetupBaseUrl()}/candidates`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-setup-candidates-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to list approver candidates: HTTP ${response.status}`)
+  const json = (await response.json()) as { data?: RequisitionApproverCandidate[] }
+  return Array.isArray(json.data) ? json.data : []
+}
+
+export interface RequisitionAccessContext {
+  canAccessModule: boolean
+  canCreate: boolean
+  isFinanceStandIn: boolean
+  isCeoOwnApprover: boolean
+  isFinanceOwnApprover: boolean
+  canViewCompanyDashboard: boolean
+  canEditFullSetup: boolean
+  canEditCeoUnavailable: boolean
+  canOpenSetup: boolean
+  /** Effective CEO-unavailable flag for named first-approver UI on create/submit */
+  ceoUnavailable: boolean
+}
+
+export async function getRequisitionAccessContext(): Promise<RequisitionAccessContext> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionSetupBaseUrl()}/access-context`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-access-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to load requisition access: HTTP ${response.status}`)
+  const json = (await response.json()) as { data?: RequisitionAccessContext }
+  if (!json.data) {
+    throw new Error('Failed to load requisition access: missing data')
+  }
+  return json.data
+}
+
+export async function updateRequisitionSetup(body: unknown): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(requisitionSetupBaseUrl(), {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-setup-put-${Date.now()}`,
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`Failed to update setup: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function getRequisitionDashboard(scope: 'staff' | 'company' = 'staff'): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionDashboardBaseUrl()}?scope=${scope}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-correlation-id': `req-dash-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to load dashboard: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function getRequisitionActionToken(token: string): Promise<unknown> {
+  const authToken = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/action/${token}`, {
+    headers: {
+      Authorization: `Bearer ${authToken}`,
+      'x-correlation-id': `req-action-get-${Date.now()}`,
+    },
+  })
+  if (!response.ok) throw new Error(`Failed to get action token: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function confirmRequisitionAction(
+  token: string,
+  decisions: Array<{ lineId: string; decision: 'APPROVED' | 'DECLINED'; declineNote?: string }>,
+): Promise<unknown> {
+  const authToken = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/action/${token}/confirm`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${authToken}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-action-confirm-${Date.now()}`,
+    },
+    body: JSON.stringify({ decisions }),
+  })
+  if (!response.ok) throw new Error(`Failed to confirm action: HTTP ${response.status}`)
+  return response.json()
+}
+
+export async function nudgeRequisition(id: string, note: string): Promise<unknown> {
+  const token = await getSupabaseToken()
+  const response = await fetch(`${requisitionsBaseUrl()}/${id}/nudge`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-correlation-id': `req-nudge-${Date.now()}`,
+    },
+    body: JSON.stringify({ note }),
+  })
+  if (!response.ok) throw new Error(`Failed to nudge: HTTP ${response.status}`)
+  return response.json()
+}
