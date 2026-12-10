@@ -32,6 +32,22 @@ export const formatPhoneNumber = (phone: string): string => {
 };
 
 /**
+ * Convert stored/international Kenyan phones to national `0XXXXXXXXX` for form display/edit.
+ * Accepts `254…`, `+254…`, and already-national `01…` / `07…` values.
+ */
+export const toNationalPhoneNumber = (phone: string | null | undefined): string => {
+  if (!phone?.trim()) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (/^254[17]\d{8}$/.test(digits)) {
+    return `0${digits.slice(3)}`;
+  }
+  if (/^(01|07)\d{8}$/.test(digits)) {
+    return digits;
+  }
+  return formatPhoneNumber(phone);
+};
+
+/**
  * Gets phone number validation error message
  * @param phone - Phone number string
  * @returns Error message or null if valid

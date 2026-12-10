@@ -20,6 +20,7 @@ export interface BrandAmbassador {
   phoneNumber?: string
   perRegistrationRateCents?: number
   isActive: boolean
+  isStaff: boolean
   createdAt: string
   updatedAt?: string
   partner?: {
@@ -46,6 +47,7 @@ export interface CreateBARequest {
   partnerId: number
   perRegistrationRateShillings: number  // Rate in shillings (KES)
   roles: string[]  // ['brand_ambassador'] or ['brand_ambassador', 'registration_admin']
+  isStaff?: boolean
 }
 
 export interface CreateBAResponse {
@@ -75,6 +77,7 @@ export async function createBrandAmbassador(data: CreateBARequest): Promise<Crea
       phoneNumber: data.phone,
       perRegistrationRateCents: perRegistrationRateCents,
       isActive: true,
+      isStaff: data.isStaff === true,
       createdBy: currentUserId
     }
 
@@ -190,6 +193,7 @@ export interface UpdateBARequest {
   phoneNumber?: string
   perRegistrationRateShillings?: number  // Rate in shillings (KES)
   isActive?: boolean
+  isStaff?: boolean
   roles?: string[]
 }
 
@@ -203,6 +207,7 @@ export async function updateBrandAmbassador(id: string, data: UpdateBARequest): 
       phoneNumber?: string | null
       perRegistrationRateCents?: number
       isActive?: boolean
+      isStaff?: boolean
       roles?: string[]
     } = {}
     if (data.partnerId !== undefined) {
@@ -216,6 +221,9 @@ export async function updateBrandAmbassador(id: string, data: UpdateBARequest): 
     }
     if (data.isActive !== undefined) {
       updateData.isActive = data.isActive
+    }
+    if (data.isStaff !== undefined) {
+      updateData.isStaff = data.isStaff
     }
     if (data.roles !== undefined) {
       updateData.roles = data.roles
@@ -235,13 +243,34 @@ export async function updateBrandAmbassador(id: string, data: UpdateBARequest): 
     )
 
     if (!response.ok) {
+      let errorMessage = `Failed to update BA: ${response.statusText}`
       try {
-        const errorData = await response.json()
-        const errorMessage = errorData.error?.details?.message ?? errorData.error?.message ?? `Failed to update BA: ${response.statusText}`
-        throw new Error(errorMessage)
+        const errorData = await response.json() as {
+          error?: {
+            message?: string
+            details?: { message?: string } | Record<string, string>
+          }
+        }
+        const details = errorData.error?.details
+        if (details && typeof details === 'object' && !('message' in details)) {
+          const fieldErrors = Object.values(details).filter(Boolean)
+          if (fieldErrors.length > 0) {
+            errorMessage = fieldErrors.join('; ')
+          } else if (errorData.error?.message) {
+            errorMessage = errorData.error.message
+          }
+        } else {
+          errorMessage =
+            (details && typeof details === 'object' && 'message' in details
+              ? details.message
+              : undefined) ??
+            errorData.error?.message ??
+            errorMessage
+        }
       } catch {
-        throw new Error(`Failed to update BA: ${response.statusText}`)
+        // Keep statusText fallback when body is not JSON
       }
+      throw new Error(errorMessage)
     }
 
     return true
@@ -292,17 +321,30 @@ export async function getBrandAmbassadorRoles(id: string): Promise<string[]> {
     )
 
     if (!response.ok) {
+      let errorMessage = `Failed to fetch roles: ${response.statusText}`
       try {
-        const errorData = await response.json()
-        const errorMessage = errorData.error?.details?.message ?? errorData.error?.message ?? `Failed to fetch roles: ${response.statusText}`
-        throw new Error(errorMessage)
+        const errorData = await response.json() as {
+          error?: {
+            message?: string
+            details?: { message?: string } | Record<string, string>
+          }
+        }
+        errorMessage =
+          errorData.error?.message ??
+          (errorData.error?.details &&
+          typeof errorData.error.details === 'object' &&
+          'message' in errorData.error.details
+            ? errorData.error.details.message
+            : undefined) ??
+          errorMessage
       } catch {
-        throw new Error(`Failed to fetch roles: ${response.statusText}`)
+        // Keep statusText fallback when body is not JSON
       }
+      throw new Error(errorMessage)
     }
 
-    const data = await response.json()
-    return data.roles ?? []
+    const data = await response.json() as { roles?: string[] }
+    return Array.isArray(data.roles) ? data.roles : []
   } catch (error) {
     console.error('Error fetching brand ambassador roles:', error)
     throw error

@@ -89,6 +89,7 @@ export interface BrandAmbassador {
   phone?: string
   perRegistrationRateCents?: number
   isActive: boolean
+  isStaff?: boolean
   createdAt: string
 }
 

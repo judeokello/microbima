@@ -633,6 +633,8 @@ model BrandAmbassador {
   phoneNumber              String? @db.VarChar(20)
   perRegistrationRateCents Int // Rate in cents (e.g., 500 = 5.00 KES)
   isActive                 Boolean @default(true)
+  /// Internal staff (can hold non-agent portal roles); agents are not staff by default
+  isStaff                  Boolean @default(false)
 
   // Relations
   registrations AgentRegistration[]
@@ -644,6 +646,7 @@ model BrandAmbassador {
   createdBy String? // User ID who created
   updatedBy String? // User ID who last updated
 
+  @@index([isStaff])
   @@map("brand_ambassadors")
 }
 
