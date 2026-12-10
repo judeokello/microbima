@@ -3,9 +3,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SupabaseService } from './supabase.service';
 import { Prisma } from '@prisma/client';
 import { ValidationException } from '../exceptions/validation.exception';
-import { normalizePhoneNumber } from '../utils/phone-number.util';
+import { normalizePhoneNumber, tryToNationalPhoneNumber } from '../utils/phone-number.util';
 import { assertCanGrantSetupAdmin } from '../utils/setup-admin-role.util';
 import { validateRequisitionRoleAssignment } from '../utils/requisition-roles.util';
+import { resolveBrandAmbassadorRoles } from '../utils/brand-ambassador-staff-roles.util';
 import { BootstrapUserService } from './bootstrap-user.service';
 import { Partner } from '../entities/partner.entity';
 import { PartnerApiKey } from '../entities/partner-api-key.entity';
@@ -450,6 +451,7 @@ export class PartnerManagementService {
       phoneNumber: string;
       perRegistrationRateCents: number;
       isActive?: boolean;
+      isStaff?: boolean;
       createdBy?: string;
     },
     correlationId: string
@@ -473,19 +475,26 @@ export class PartnerManagementService {
       throw new NotFoundException(`Partner with ID ${partnerId} not found or inactive`);
     }
 
+    const isStaff = brandAmbassadorData.isStaff === true;
+    // Non-staff may only hold the agent role; staff may hold any assignable portal roles
+    const roles = resolveBrandAmbassadorRoles(isStaff, brandAmbassadorData.roles);
+    if (roles.length === 0) {
+      throw ValidationException.forField('roles', 'Please select at least one role');
+    }
+
     const actorUserId = brandAmbassadorData.createdBy;
     const actorIsRoot = actorUserId
       ? await this.bootstrapUserService.isBootstrapUser(actorUserId)
       : false;
     assertCanGrantSetupAdmin({
       actorIsRoot,
-      rolesBeingSet: brandAmbassadorData.roles,
+      rolesBeingSet: roles,
       previousRoles: [],
     });
 
     // Validate requisition role assignments (CEO ≠ finance, etc.)
     // Note: We don't have userId yet, so we pass empty string for validation
-    validateRequisitionRoleAssignment('', brandAmbassadorData.roles);
+    validateRequisitionRoleAssignment('', roles);
 
     // Combine first and last name into displayName
     const displayName = `${brandAmbassadorData.firstName} ${brandAmbassadorData.lastName}`.trim();
@@ -495,7 +504,7 @@ export class PartnerManagementService {
       email: brandAmbassadorData.email,
       password: brandAmbassadorData.password,
       userMetadata: {
-        roles: brandAmbassadorData.roles,
+        roles,
         phone: normalizedPhone,
       }
     });
@@ -533,6 +542,7 @@ export class PartnerManagementService {
         phoneNumber: normalizedPhone,
         perRegistrationRateCents: brandAmbassadorData.perRegistrationRateCents,
         isActive: brandAmbassadorData.isActive ?? true,
+        isStaff,
         createdBy: createdByUserId,
         updatedBy: createdByUserId,
       },
@@ -667,6 +677,7 @@ export class PartnerManagementService {
       email?: string | null;
       perRegistrationRateCents?: number | null;
       isActive: boolean;
+      isStaff: boolean;
       createdAt: Date;
       updatedAt: Date;
     }>;
@@ -716,9 +727,12 @@ export class PartnerManagementService {
           userId: ba.userId,
           partnerId: ba.partnerId,
           displayName: ba.displayName,
-          phoneNumber: ba.phoneNumber,
+          phoneNumber: ba.phoneNumber
+            ? (tryToNationalPhoneNumber(ba.phoneNumber) ?? ba.phoneNumber)
+            : ba.phoneNumber,
           perRegistrationRateCents: ba.perRegistrationRateCents,
           isActive: ba.isActive,
+          isStaff: ba.isStaff,
           createdAt: ba.createdAt,
           updatedAt: ba.updatedAt,
           partner: ba.partner,
@@ -796,7 +810,9 @@ export class PartnerManagementService {
       userId: brandAmbassador.userId,
       partnerId: brandAmbassador.partnerId,
       displayName: brandAmbassador.displayName,
-      phoneNumber: brandAmbassador.phoneNumber,
+      phoneNumber: brandAmbassador.phoneNumber
+        ? (tryToNationalPhoneNumber(brandAmbassador.phoneNumber) ?? brandAmbassador.phoneNumber)
+        : brandAmbassador.phoneNumber,
       perRegistrationRateCents: brandAmbassador.perRegistrationRateCents,
       isActive: brandAmbassador.isActive,
       partner: brandAmbassador.partner,
@@ -818,6 +834,7 @@ export class PartnerManagementService {
       phoneNumber?: string;
       perRegistrationRateCents?: number;
       isActive?: boolean;
+      isStaff?: boolean;
       roles?: string[];
     },
     updatedByUserId: string,
@@ -860,7 +877,13 @@ export class PartnerManagementService {
     }
 
     if (updateData.phoneNumber !== undefined) {
-      dataToUpdate.phoneNumber = updateData.phoneNumber || null;
+      if (!updateData.phoneNumber?.trim()) {
+        dataToUpdate.phoneNumber = null;
+      } else {
+        // Persist international form for consistency with create
+        dataToUpdate.phoneNumber = normalizePhoneNumber(updateData.phoneNumber);
+        updateData.phoneNumber = dataToUpdate.phoneNumber;
+      }
     }
 
     if (updateData.perRegistrationRateCents !== undefined) {
@@ -869,6 +892,19 @@ export class PartnerManagementService {
 
     if (updateData.isActive !== undefined) {
       dataToUpdate.isActive = updateData.isActive;
+    }
+
+    if (updateData.isStaff !== undefined) {
+      dataToUpdate.isStaff = updateData.isStaff;
+    }
+
+    // When demoting from staff / non-staff updates, force agent-only roles
+    const effectiveIsStaff =
+      updateData.isStaff !== undefined ? updateData.isStaff : existingBA.isStaff;
+    if (updateData.isStaff === false || (updateData.roles !== undefined && !effectiveIsStaff)) {
+      updateData.roles = resolveBrandAmbassadorRoles(false, updateData.roles);
+    } else if (updateData.roles !== undefined) {
+      updateData.roles = resolveBrandAmbassadorRoles(true, updateData.roles);
     }
 
     // Update the Brand Ambassador
@@ -978,16 +1014,19 @@ export class PartnerManagementService {
     }
 
     // Get user from Supabase
-    const { data: { user }, error } = await this.supabaseService
+    const { data, error } = await this.supabaseService
       .getClient()
       .auth.admin.getUserById(brandAmbassador.userId);
 
+    const user = data?.user;
     if (error || !user) {
       throw new NotFoundException(`User with ID ${brandAmbassador.userId} not found`);
     }
 
-    const userMetadata = user.user_metadata ?? {};
-    const roles = userMetadata.roles ?? [];
+    const userMetadata = (user.user_metadata ?? {}) as { roles?: unknown };
+    const roles = Array.isArray(userMetadata.roles)
+      ? (userMetadata.roles as string[])
+      : [];
 
     this.logger.log(`[${correlationId}] ✅ Retrieved roles for Brand Ambassador: ${roles.join(', ')}`);
     return roles;

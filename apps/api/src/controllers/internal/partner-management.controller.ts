@@ -346,6 +346,7 @@ export class InternalPartnerManagementController {
         phoneNumber: brandAmbassador.phoneNumber ?? undefined,
         perRegistrationRateCents: brandAmbassador.perRegistrationRateCents,
         isActive: brandAmbassador.isActive,
+        isStaff: brandAmbassador.isStaff,
         createdAt: brandAmbassador.createdAt,
         updatedAt: brandAmbassador.updatedAt,
       };
@@ -412,6 +413,7 @@ export class InternalPartnerManagementController {
         phoneNumber: brandAmbassador.phoneNumber ?? undefined,
         perRegistrationRateCents: brandAmbassador.perRegistrationRateCents,
         isActive: brandAmbassador.isActive,
+        isStaff: brandAmbassador.isStaff,
         createdAt: brandAmbassador.createdAt,
         updatedAt: brandAmbassador.updatedAt,
       };
@@ -657,6 +659,7 @@ export class InternalPartnerManagementController {
         phoneNumber: updatedBA.phoneNumber ?? undefined,
         perRegistrationRateCents: updatedBA.perRegistrationRateCents,
         isActive: updatedBA.isActive,
+        isStaff: updatedBA.isStaff,
         createdAt: updatedBA.createdAt,
         updatedAt: updatedBA.updatedAt,
       };

@@ -22,6 +22,7 @@ export default function BARegistrationPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
+  const [isStaff, setIsStaff] = useState(false)
 
   const [formData, setFormData] = useState({
     email: '',
@@ -32,7 +33,7 @@ export default function BARegistrationPage() {
     phone: '',
     partnerId: '',
     perRegistrationRateShillings: '',
-    roles: [ROLES.BRAND_AMBASSADOR] as string[] // Default to BA role
+    roles: [ROLES.BRAND_AMBASSADOR] as string[],
   })
 
   const [partners, setPartners] = useState<Partner[]>([])
@@ -52,8 +53,16 @@ export default function BARegistrationPage() {
         setLoadingPartners(false)
       }
     }
-    loadPartners()
+    void loadPartners()
   }, [])
+
+  const handleStaffToggle = (checked: boolean) => {
+    setIsStaff(checked)
+    if (!checked) {
+      // Non-staff: agent only, locked
+      setFormData((prev) => ({ ...prev, roles: [ROLES.BRAND_AMBASSADOR] }))
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -61,16 +70,21 @@ export default function BARegistrationPage() {
     setError(null)
 
     try {
-      // Validate form
       if (formData.password !== formData.confirmPassword) {
         throw new Error('Passwords do not match')
       }
 
-      if (!formData.email || !formData.password || !formData.firstName || !formData.lastName || !formData.partnerId || !formData.phone?.trim()) {
+      if (
+        !formData.email ||
+        !formData.password ||
+        !formData.firstName ||
+        !formData.lastName ||
+        !formData.partnerId ||
+        !formData.phone?.trim()
+      ) {
         throw new Error('Please fill in all required fields')
       }
 
-      // Validate phone number format
       const phoneErr = getPhoneValidationError(formData.phone)
       if (phoneErr) {
         setPhoneError(phoneErr)
@@ -78,13 +92,11 @@ export default function BARegistrationPage() {
         return
       }
 
-      // Role validation - at least one role must be selected
-      if (formData.roles.length === 0) {
+      const roles = isStaff ? formData.roles : [ROLES.BRAND_AMBASSADOR]
+      if (roles.length === 0) {
         throw new Error('Please select at least one role')
       }
 
-      // Create BA - combine firstName and lastName into displayName
-      // Convert shillings to number (handle decimal input like 5.50)
       const rateShillings = parseFloat(formData.perRegistrationRateShillings) || 0
 
       const result = await createBrandAmbassador({
@@ -93,9 +105,10 @@ export default function BARegistrationPage() {
         firstName: formData.firstName,
         lastName: formData.lastName,
         phone: formData.phone,
-        partnerId: parseInt(formData.partnerId),
+        partnerId: parseInt(formData.partnerId, 10),
         perRegistrationRateShillings: rateShillings,
-        roles: formData.roles
+        roles,
+        isStaff,
       })
 
       if (!result.success) {
@@ -106,7 +119,6 @@ export default function BARegistrationPage() {
       setTimeout(() => {
         router.push('/admin/ba-management')
       }, 2000)
-
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred')
     } finally {
@@ -115,15 +127,16 @@ export default function BARegistrationPage() {
   }
 
   const handleInputChange = (field: string, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }))
+    setFormData((prev) => ({ ...prev, [field]: value }))
   }
 
   const handleRoleToggle = (role: string, checked: boolean) => {
-    setFormData(prev => ({
+    if (!isStaff && role === ROLES.BRAND_AMBASSADOR) {
+      return
+    }
+    setFormData((prev) => ({
       ...prev,
-      roles: checked
-        ? [...prev.roles, role]
-        : prev.roles.filter(r => r !== role)
+      roles: checked ? [...prev.roles, role] : prev.roles.filter((r) => r !== role),
     }))
   }
 
@@ -141,9 +154,7 @@ export default function BARegistrationPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-green-600">Success!</CardTitle>
-            <CardDescription>
-              Agent has been created successfully.
-            </CardDescription>
+            <CardDescription>Agent has been created successfully.</CardDescription>
           </CardHeader>
           <CardContent>
             <p>Redirecting to Agent management...</p>
@@ -157,13 +168,11 @@ export default function BARegistrationPage() {
     <div className="max-w-2xl mx-auto">
       <Card>
         <CardHeader>
-          <CardTitle>678</CardTitle>
-          <CardDescription>
-            Create a new agent account with partner assignment.
-          </CardDescription>
+          <CardTitle>Register Agent</CardTitle>
+          <CardDescription>Create a new agent account with partner assignment.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -246,9 +255,7 @@ export default function BARegistrationPage() {
                   placeholder="01XXXXXXXX or 07XXXXXXXX"
                   maxLength={10}
                 />
-                {phoneError && (
-                  <p className="text-sm text-destructive">{phoneError}</p>
-                )}
+                {phoneError && <p className="text-sm text-destructive">{phoneError}</p>}
               </div>
 
               <div className="space-y-2">
@@ -259,14 +266,18 @@ export default function BARegistrationPage() {
                   disabled={loadingPartners}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder={loadingPartners ? "Loading partners..." : "Select a partner"} />
+                    <SelectValue
+                      placeholder={loadingPartners ? 'Loading partners...' : 'Select a partner'}
+                    />
                   </SelectTrigger>
                   <SelectContent>
-                    {partners.filter(p => p.isActive).map((partner) => (
-                      <SelectItem key={partner.id} value={partner.id.toString()}>
-                        {partner.partnerName}
-                      </SelectItem>
-                    ))}
+                    {partners
+                      .filter((p) => p.isActive)
+                      .map((partner) => (
+                        <SelectItem key={partner.id} value={partner.id.toString()}>
+                          {partner.partnerName}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -278,13 +289,31 @@ export default function BARegistrationPage() {
                 id="perRegistrationRateShillings"
                 type="number"
                 value={formData.perRegistrationRateShillings}
-                onChange={(e) => handleInputChange('perRegistrationRateShillings', e.target.value)}
+                onChange={(e) =>
+                  handleInputChange('perRegistrationRateShillings', e.target.value)
+                }
                 placeholder="200"
                 min="0"
               />
               <p className="text-sm text-muted-foreground">
                 Rate in Kenyan Shillings per successful registration
               </p>
+            </div>
+
+            <div className="flex items-center space-x-2 rounded-md border p-3">
+              <Checkbox
+                id="isStaff"
+                checked={isStaff}
+                onCheckedChange={(checked) => handleStaffToggle(checked === true)}
+              />
+              <div className="space-y-0.5">
+                <Label htmlFor="isStaff" className="text-sm font-medium cursor-pointer">
+                  Is staff
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Enable only for internal staff. Unlocks additional portal roles.
+                </p>
+              </div>
             </div>
 
             <div className="space-y-3">
@@ -294,57 +323,74 @@ export default function BARegistrationPage() {
                   <Checkbox
                     id="brand_ambassador"
                     checked={formData.roles.includes(ROLES.BRAND_AMBASSADOR)}
-                    onCheckedChange={(checked) => handleRoleToggle(ROLES.BRAND_AMBASSADOR, checked as boolean)}
+                    onCheckedChange={(checked) =>
+                      handleRoleToggle(ROLES.BRAND_AMBASSADOR, checked === true)
+                    }
+                    disabled={!isStaff}
                   />
                   <Label htmlFor="brand_ambassador" className="text-sm font-normal">
                     Agent (can register customers)
                   </Label>
                 </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="customer_care"
-                    checked={formData.roles.includes(ROLES.CUSTOMER_CARE)}
-                    onCheckedChange={(checked) => handleRoleToggle(ROLES.CUSTOMER_CARE, checked as boolean)}
-                  />
-                  <Label htmlFor="customer_care" className="text-sm font-normal">
-                    Customer Care (search any customer; download statements)
-                  </Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="registration_admin"
-                    checked={formData.roles.includes(ROLES.REGISTRATION_ADMIN)}
-                    onCheckedChange={(checked) => handleRoleToggle(ROLES.REGISTRATION_ADMIN, checked as boolean)}
-                  />
-                  <Label htmlFor="registration_admin" className="text-sm font-normal">
-                    Registration Admin (can manage Agents and resolve MRs)
-                  </Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="requisition"
-                    checked={formData.roles.includes(ROLES.REQUISITION)}
-                    onCheckedChange={(checked) => handleRoleToggle(ROLES.REQUISITION, checked as boolean)}
-                  />
-                  <Label htmlFor="requisition" className="text-sm font-normal">
-                    Requisition (can create staff requisitions and reimbursements)
-                  </Label>
-                </div>
-                {isBootstrap && (
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="setup_admin"
-                      checked={formData.roles.includes(ROLES.SETUP_ADMIN)}
-                      onCheckedChange={(checked) => handleRoleToggle(ROLES.SETUP_ADMIN, checked as boolean)}
-                    />
-                    <Label htmlFor="setup_admin" className="text-sm font-normal">
-                      Setup Admin (can configure packages, pricing, and activation)
-                    </Label>
-                  </div>
+                {isStaff && (
+                  <>
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="customer_care"
+                        checked={formData.roles.includes(ROLES.CUSTOMER_CARE)}
+                        onCheckedChange={(checked) =>
+                          handleRoleToggle(ROLES.CUSTOMER_CARE, checked === true)
+                        }
+                      />
+                      <Label htmlFor="customer_care" className="text-sm font-normal">
+                        Customer Care (search any customer; download statements)
+                      </Label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="registration_admin"
+                        checked={formData.roles.includes(ROLES.REGISTRATION_ADMIN)}
+                        onCheckedChange={(checked) =>
+                          handleRoleToggle(ROLES.REGISTRATION_ADMIN, checked === true)
+                        }
+                      />
+                      <Label htmlFor="registration_admin" className="text-sm font-normal">
+                        Registration Admin (can manage Agents and resolve MRs)
+                      </Label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="requisition"
+                        checked={formData.roles.includes(ROLES.REQUISITION)}
+                        onCheckedChange={(checked) =>
+                          handleRoleToggle(ROLES.REQUISITION, checked === true)
+                        }
+                      />
+                      <Label htmlFor="requisition" className="text-sm font-normal">
+                        Requisition (can create staff requisitions and reimbursements)
+                      </Label>
+                    </div>
+                    {isBootstrap && (
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="setup_admin"
+                          checked={formData.roles.includes(ROLES.SETUP_ADMIN)}
+                          onCheckedChange={(checked) =>
+                            handleRoleToggle(ROLES.SETUP_ADMIN, checked === true)
+                          }
+                        />
+                        <Label htmlFor="setup_admin" className="text-sm font-normal">
+                          Setup Admin (can configure packages, pricing, and activation)
+                        </Label>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
               <p className="text-sm text-muted-foreground">
-                Select one or more roles. Agent role is required for customer registration; pair Customer Care with Agent for care users. CEO and finance roles are assigned outside this screen.
+                {isStaff
+                  ? 'Staff may hold one or more roles. Agent is optional. CEO and finance are assigned outside this screen.'
+                  : 'Agents always have the Agent role. Turn on Is staff to assign internal roles.'}
               </p>
             </div>
 
