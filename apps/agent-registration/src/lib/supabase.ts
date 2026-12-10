@@ -54,6 +54,9 @@ export const ROLES = {
   SETUP_ADMIN: 'setup_admin',
   CUSTOMER_CARE: 'customer_care',
   CUSTOMER: 'customer',
+  REQUISITION: 'requisition',
+  CEO: 'ceo',
+  FINANCE: 'finance',
 } as const
 
 export type UserRole = typeof ROLES[keyof typeof ROLES]
