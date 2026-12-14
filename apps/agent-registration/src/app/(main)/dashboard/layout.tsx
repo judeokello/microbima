@@ -2,8 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import { AppChromeMain } from '@/components/app-page-header';
 import { useAuth } from '@/hooks/useAuth';
 import { useBAStatusCheck } from '@/hooks/useBAStatusCheck';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,8 @@ import { Sheet, SheetContent, SheetTrigger, SheetHeader, SheetTitle, SheetDescri
 import { useIsMobile } from '@/hooks/use-mobile';
 import { LogOut, User, Settings, Search, Home, UserPlus, ClipboardList, Menu, RefreshCw, Hospital, ClipboardPen, MessageSquare, Layers, Wallet } from 'lucide-react';
 import { ExpandableNavGroup } from '@/components/messaging/expandable-nav-group';
+import { SessionIdleGuard, isPortalSessionExpiredFlagSet } from '@/components/session-idle-guard';
+import { SessionExpiredScreen } from '@/components/session-expired-screen';
 
 export default function DashboardLayout({
   children,
@@ -46,8 +48,11 @@ export default function DashboardLayout({
     );
   }
 
-  // If user is not authenticated, redirect to login
+  // If user is not authenticated, redirect to login (unless idle expiry — show CTA instead)
   if (!user) {
+    if (isPortalSessionExpiredFlagSet()) {
+      return <SessionExpiredScreen />;
+    }
     window.location.href = '/auth/login';
     return null;
   }
@@ -226,6 +231,7 @@ export default function DashboardLayout({
 
   return (
     <div className="flex min-h-screen">
+      <SessionIdleGuard enabled={!!user} />
       {/* Mobile Hamburger Menu */}
       {isMobile && (
         <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
@@ -253,23 +259,7 @@ export default function DashboardLayout({
         <SidebarContent />
       </aside>
 
-      {/* Main content */}
-      <main className="flex-1 p-6 bg-gray-100">
-        {!isMobile && (
-          <div className="mb-6">
-            <Image
-              src="/maishapoalogo1.png"
-              alt="MaishaPoa Logo"
-              width={180}
-              height={60}
-              priority
-              style={{ height: 'auto' }}
-              className="object-contain"
-            />
-          </div>
-        )}
-        {children}
-      </main>
+      <AppChromeMain showLogo={!isMobile}>{children}</AppChromeMain>
     </div>
   );
 }

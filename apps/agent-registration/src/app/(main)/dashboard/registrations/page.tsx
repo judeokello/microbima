@@ -13,6 +13,7 @@ import { CheckCircle, XCircle, RefreshCw } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { ViewIdNumber, ViewPhoneNumber } from '@/components/view-id-number/view-id-number';
 import { supabase } from '@/lib/supabase';
+import { PageHeader } from '@/components/app-page-header';
 
 interface BrandAmbassadorRegistration {
   id: string;
@@ -144,12 +145,10 @@ export default function RegistrationsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold">My Registrations</h1>
-        <p className="text-muted-foreground mt-2">
-          View and manage your customer registrations
-        </p>
-      </div>
+      <PageHeader
+        title="My Registrations"
+        description="View and manage your customer registrations"
+      />
 
       {/* Filters */}
       <Card>

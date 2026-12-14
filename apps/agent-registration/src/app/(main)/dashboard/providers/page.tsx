@@ -11,6 +11,7 @@ import {
   getPackageProviderPanels,
   type PackageProviderPanelSummary,
 } from '@/lib/api';
+import { PageHeader } from '@/components/app-page-header';
 
 export default function ProvidersPackagesPage() {
   const router = useRouter();
@@ -67,12 +68,10 @@ export default function ProvidersPackagesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">Providers</h1>
-        <p className="mt-2 text-muted-foreground">
-          View and download healthcare provider panels by product package
-        </p>
-      </div>
+      <PageHeader
+        title="Providers"
+        description="View and download healthcare provider panels by product package"
+      />
 
       {error && (
         <Card className="border-red-200 bg-red-50">

@@ -15,6 +15,7 @@ import {
   type HealthcareProviderListItem,
   type HealthcareProviderPagination,
 } from '@/lib/api';
+import { PageHeader } from '@/components/app-page-header';
 
 export default function PackageProvidersPage() {
   const params = useParams();
@@ -112,28 +113,28 @@ export default function PackageProvidersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <Button variant="ghost" size="sm" asChild className="mb-2 -ml-2">
-            <Link href="/dashboard/providers">
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to packages
-            </Link>
-          </Button>
-          <h1 className="text-3xl font-bold">{packageName} providers</h1>
-          <p className="mt-2 text-muted-foreground">
-            Search and browse the healthcare provider panel for this package
-          </p>
-        </div>
-        <Button onClick={handleDownload} disabled={downloading}>
-          {downloading ? (
-            <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <Download className="mr-2 h-4 w-4" />
-          )}
-          Download panel
-        </Button>
-      </div>
+      <PageHeader
+        title={`${packageName} providers`}
+        description="Search and browse the healthcare provider panel for this package"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/dashboard/providers">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to packages
+              </Link>
+            </Button>
+            <Button onClick={handleDownload} disabled={downloading}>
+              {downloading ? (
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-4 w-4" />
+              )}
+              Download panel
+            </Button>
+          </div>
+        }
+      />
 
       <Card>
         <CardHeader>

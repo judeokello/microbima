@@ -13,6 +13,7 @@ import {
   type MessagingDelivery,
   type ListDeliveriesParams,
 } from '@/lib/api'
+import { PageHeader } from '@/components/app-page-header'
 
 interface MessagesListProps {
   /** Base path for detail links, e.g. /admin/messages or /dashboard/messages */
@@ -71,12 +72,10 @@ export function MessagesList({ basePath }: MessagesListProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Messages</h1>
-        <p className="mt-1 text-sm text-gray-600">
-          View message delivery history. Filter by customer name, phone, channel, or status.
-        </p>
-      </div>
+      <PageHeader
+        title="Messages"
+        description="View message delivery history. Filter by customer name, phone, channel, or status."
+      />
 
       <Card>
         <CardHeader>

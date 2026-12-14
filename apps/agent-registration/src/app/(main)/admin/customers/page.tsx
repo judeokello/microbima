@@ -13,6 +13,7 @@ import { CheckCircle, XCircle, Download, RefreshCw } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { ViewIdNumber, ViewPhoneNumber } from '@/components/view-id-number/view-id-number';
 import { supabase } from '@/lib/supabase';
+import { PageHeader } from '@/components/app-page-header';
 
 interface AdminCustomer {
   id: string;
@@ -223,22 +224,20 @@ export default function AdminCustomersPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">All Customers</h1>
-          <p className="text-muted-foreground mt-2">
-            View and manage all customer registrations in the system
-          </p>
-        </div>
-        <Button onClick={handleExport} disabled={exporting}>
-          {exporting ? (
-            <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-          ) : (
-            <Download className="h-4 w-4 mr-2" />
-          )}
-          Export CSV
-        </Button>
-      </div>
+      <PageHeader
+        title="All Customers"
+        description="View and manage all customer registrations in the system"
+        actions={
+          <Button onClick={handleExport} disabled={exporting}>
+            {exporting ? (
+              <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4 mr-2" />
+            )}
+            Export CSV
+          </Button>
+        }
+      />
 
       {/* Filters */}
       <Card>

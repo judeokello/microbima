@@ -15,6 +15,7 @@ import Image from 'next/image';
 import { TruncatedDescription } from './_components/truncated-description';
 import CreatePackageDialog from './_components/create-package-dialog';
 import { useAuth } from '@/hooks/useAuth';
+import { PageHeader } from '@/components/app-page-header';
 
 interface Underwriter {
   id: number;
@@ -350,33 +351,31 @@ export default function UnderwriterDetailPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Underwriter Details</h1>
-          <p className="text-muted-foreground mt-2">
-            View and manage underwriter information
-          </p>
-        </div>
-        {!editing ? (
-          isSetupAdmin ? (
-            <Button onClick={() => setEditing(true)}>
-              <Edit className="h-4 w-4 mr-2" />
-              Edit
-            </Button>
-          ) : null
-        ) : (
-          <div className="flex space-x-2">
-            <Button variant="outline" onClick={handleCancel}>
-              <X className="h-4 w-4 mr-2" />
-              Cancel
-            </Button>
-            <Button onClick={handleSave} disabled={loading}>
-              <Save className="h-4 w-4 mr-2" />
-              Save
-            </Button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title="Underwriter Details"
+        description="View and manage underwriter information"
+        actions={
+          !editing ? (
+            isSetupAdmin ? (
+              <Button onClick={() => setEditing(true)}>
+                <Edit className="h-4 w-4 mr-2" />
+                Edit
+              </Button>
+            ) : null
+          ) : (
+            <div className="flex space-x-2">
+              <Button variant="outline" onClick={handleCancel}>
+                <X className="h-4 w-4 mr-2" />
+                Cancel
+              </Button>
+              <Button onClick={handleSave} disabled={loading}>
+                <Save className="h-4 w-4 mr-2" />
+                Save
+              </Button>
+            </div>
+          )
+        }
+      />
 
       {/* Error Message */}
       {error && (

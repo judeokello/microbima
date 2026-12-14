@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { supabase, ROLES } from '@/lib/supabase';
 import { checkBrandAmbassadorActiveStatus } from '@/lib/api';
+import { clearPortalSessionExpiredFlag } from '@/components/session-idle-guard';
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -50,6 +51,8 @@ export function LoginForm() {
       }
 
       if (authData.user) {
+        clearPortalSessionExpiredFlag()
+
         // Get user roles from metadata
         const userMetadata = authData.user.user_metadata as { roles?: string[] }
         const roles = userMetadata.roles ?? []

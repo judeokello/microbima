@@ -38,6 +38,7 @@ import {
 } from '@/lib/api'
 import { Download, Loader2, RefreshCw } from 'lucide-react'
 import { getIdTypeRequiredWithIdNumberError } from '@/lib/id-number-validation'
+import { PageHeader } from '@/components/app-page-header'
 
 type EditForm = {
   firstName: string
@@ -226,7 +227,7 @@ export default function MissingInformationPage() {
   if (!canAccess) {
     return (
       <div className="p-6">
-        <h1 className="text-2xl font-bold">Access Denied</h1>
+        <PageHeader title="Access Denied" />
         <p className="mt-2 text-muted-foreground">
           Only Customer Care and Registration Admin can access missing information.
         </p>
@@ -235,14 +236,11 @@ export default function MissingInformationPage() {
   }
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Missing Information</h1>
-          <p className="text-sm text-muted-foreground">
-            Care-ops queue for deferred spouse, child, next of kin, and parent fields.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Missing Information"
+        description="Care-ops queue for deferred spouse, child, next of kin, and parent fields."
+        actions={
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
             <RefreshCw className="mr-2 h-4 w-4" />
@@ -253,7 +251,8 @@ export default function MissingInformationPage() {
             Export CSV
           </Button>
         </div>
-      </div>
+        }
+      />
 
       {error && (
         <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">

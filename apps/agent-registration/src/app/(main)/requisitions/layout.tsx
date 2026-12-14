@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import { Button } from '@/components/ui/button'
+import { SessionIdleGuard, isPortalSessionExpiredFlagSet } from '@/components/session-idle-guard'
+import { SessionExpiredScreen } from '@/components/session-expired-screen'
 
 export default function RequisitionsLayout({ children }: { children: React.ReactNode }) {
   const {
@@ -38,6 +40,9 @@ export default function RequisitionsLayout({ children }: { children: React.React
   }
 
   if (!user) {
+    if (isPortalSessionExpiredFlagSet()) {
+      return <SessionExpiredScreen />
+    }
     if (typeof window !== 'undefined') {
       window.location.href = '/auth/login'
     }
@@ -91,6 +96,7 @@ export default function RequisitionsLayout({ children }: { children: React.React
 
   return (
     <div className="min-h-screen bg-gray-50">
+      <SessionIdleGuard enabled={!!user} />
       <header className="border-b bg-white">
         <div className="mx-auto max-w-6xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4 flex-wrap">

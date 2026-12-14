@@ -28,6 +28,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Plus, RefreshCw, Trash2, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { formatDate, formatPhoneNumber } from '@/lib/utils';
+import { PageHeader } from '@/components/app-page-header';
 
 interface TestCustomer {
   id: string;
@@ -325,14 +326,10 @@ export default function TestUsersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Test Users</h2>
-          <p className="text-muted-foreground">
-            Manage phone numbers used for test customer registration. Customers created with these
-            numbers are marked as test users and can be hard-deleted.
-          </p>
-        </div>
+      <PageHeader
+        title="Test Users"
+        description="Manage phone numbers used for test customer registration. Customers created with these numbers are marked as test users and can be hard-deleted."
+        actions={
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={fetchTestCustomers} disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -405,7 +402,8 @@ export default function TestUsersPage() {
               </DialogContent>
           </Dialog>
         </div>
-      </div>
+        }
+      />
 
       {error && (
         <Alert variant="destructive">

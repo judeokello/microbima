@@ -8,6 +8,7 @@ import { assertCanGrantSetupAdmin } from '../utils/setup-admin-role.util';
 import { validateRequisitionRoleAssignment } from '../utils/requisition-roles.util';
 import { resolveBrandAmbassadorRoles } from '../utils/brand-ambassador-staff-roles.util';
 import { BootstrapUserService } from './bootstrap-user.service';
+import { SystemSettingsService } from '../modules/messaging/settings/system-settings.service';
 import { Partner } from '../entities/partner.entity';
 import { PartnerApiKey } from '../entities/partner-api-key.entity';
 import * as crypto from 'crypto';
@@ -34,6 +35,7 @@ export class PartnerManagementService {
     private readonly prismaService: PrismaService,
     private readonly supabaseService: SupabaseService,
     private readonly bootstrapUserService: BootstrapUserService,
+    private readonly systemSettingsService: SystemSettingsService,
   ) {}
 
   // ==================== PARTNER OPERATIONS ====================
@@ -680,6 +682,14 @@ export class PartnerManagementService {
       isStaff: boolean;
       createdAt: Date;
       updatedAt: Date;
+      lastSignInAt: Date | null;
+      isOnline: boolean;
+      customersRegistered: number;
+      partner?: {
+        id: number;
+        partnerName: string;
+        isActive: boolean;
+      };
     }>;
     pagination: {
       page: number;
@@ -718,25 +728,36 @@ export class PartnerManagementService {
       ]);
 
       const totalPages = Math.ceil(total / validatedLimit);
+      const userIds = brandAmbassadors.map((ba) => ba.userId);
+      const [authPresence, registrationCounts] = await Promise.all([
+        this.getAuthPresenceForUserIds(userIds, correlationId),
+        this.getCustomerRegistrationCountsByUserIds(userIds, correlationId),
+      ]);
 
       this.logger.log(`[${correlationId}] Retrieved ${brandAmbassadors.length} brand ambassadors`);
 
       return {
-        brandAmbassadors: brandAmbassadors.map(ba => ({
-          id: ba.id,
-          userId: ba.userId,
-          partnerId: ba.partnerId,
-          displayName: ba.displayName,
-          phoneNumber: ba.phoneNumber
-            ? (tryToNationalPhoneNumber(ba.phoneNumber) ?? ba.phoneNumber)
-            : ba.phoneNumber,
-          perRegistrationRateCents: ba.perRegistrationRateCents,
-          isActive: ba.isActive,
-          isStaff: ba.isStaff,
-          createdAt: ba.createdAt,
-          updatedAt: ba.updatedAt,
-          partner: ba.partner,
-        })),
+        brandAmbassadors: brandAmbassadors.map(ba => {
+          const presence = authPresence.get(ba.userId);
+          return {
+            id: ba.id,
+            userId: ba.userId,
+            partnerId: ba.partnerId,
+            displayName: ba.displayName,
+            phoneNumber: ba.phoneNumber
+              ? (tryToNationalPhoneNumber(ba.phoneNumber) ?? ba.phoneNumber)
+              : ba.phoneNumber,
+            perRegistrationRateCents: ba.perRegistrationRateCents,
+            isActive: ba.isActive,
+            isStaff: ba.isStaff,
+            createdAt: ba.createdAt,
+            updatedAt: ba.updatedAt,
+            lastSignInAt: presence?.lastSignInAt ?? null,
+            isOnline: presence?.isOnline ?? false,
+            customersRegistered: registrationCounts.get(ba.userId) ?? 0,
+            partner: ba.partner,
+          };
+        }),
         pagination: {
           page: validatedPage,
           limit: validatedLimit,
@@ -746,6 +767,203 @@ export class PartnerManagementService {
       };
     } catch (error) {
       this.logger.error(`[${correlationId}] Error getting brand ambassadors: ${error instanceof Error ? error.message : 'Unknown error'}`, error instanceof Error ? error.stack : undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Count customers created by each BA user (customers.createdBy = auth user id).
+   */
+  private async getCustomerRegistrationCountsByUserIds(
+    userIds: string[],
+    correlationId: string,
+  ): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    for (const id of userIds) {
+      counts.set(id, 0);
+    }
+    if (userIds.length === 0) {
+      return counts;
+    }
+
+    try {
+      const rows = await this.prismaService.customer.groupBy({
+        by: ['createdBy'],
+        where: {
+          createdBy: { in: userIds },
+        },
+        _count: { _all: true },
+      });
+      for (const row of rows) {
+        if (row.createdBy) {
+          counts.set(row.createdBy, row._count._all);
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        `[${correlationId}] Failed to load customer registration counts: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+
+    return counts;
+  }
+
+  /**
+   * Batch-load last_sign_in_at and online status from Supabase auth schema.
+   * Online = at least one session whose last refresh/activity is within the inactivity window.
+   */
+  private async getAuthPresenceForUserIds(
+    userIds: string[],
+    correlationId: string,
+  ): Promise<Map<string, { lastSignInAt: Date | null; isOnline: boolean }>> {
+    const result = new Map<string, { lastSignInAt: Date | null; isOnline: boolean }>();
+    for (const id of userIds) {
+      result.set(id, { lastSignInAt: null, isOnline: false });
+    }
+    if (userIds.length === 0) {
+      return result;
+    }
+
+    const uuidListForUsers = Prisma.join(userIds.map((id) => Prisma.sql`${id}::uuid`));
+    const uuidListForSessions = Prisma.join(userIds.map((id) => Prisma.sql`${id}::uuid`));
+
+    try {
+      const lastSignInRows = await this.prismaService.$queryRaw<
+        Array<{ id: string; last_sign_in_at: Date | null }>
+      >`
+        SELECT id::text AS id, last_sign_in_at
+        FROM auth.users
+        WHERE id IN (${uuidListForUsers})
+      `;
+      for (const row of lastSignInRows) {
+        const current = result.get(row.id) ?? { lastSignInAt: null, isOnline: false };
+        current.lastSignInAt = row.last_sign_in_at;
+        result.set(row.id, current);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `[${correlationId}] Failed to load last_sign_in_at for BAs: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+
+    try {
+      const snapshot = await this.systemSettingsService.getSnapshot();
+      const onlineWindowMinutes = Math.max(1, Math.trunc(snapshot.sessionIdleTimeoutMinutes));
+
+      // Prisma binds JS numbers as bigint for some drivers; cast so make_interval accepts int.
+      const onlineRows = await this.prismaService.$queryRaw<Array<{ user_id: string }>>`
+        SELECT DISTINCT s.user_id::text AS user_id
+        FROM auth.sessions s
+        WHERE s.user_id IN (${uuidListForSessions})
+          AND COALESCE(s.refreshed_at::timestamptz, s.updated_at, s.created_at)
+            > NOW() - make_interval(mins => ${onlineWindowMinutes}::int)
+          AND (s.not_after IS NULL OR s.not_after > NOW())
+      `;
+      for (const row of onlineRows) {
+        const current = result.get(row.user_id) ?? { lastSignInAt: null, isOnline: false };
+        current.isOnline = true;
+        result.set(row.user_id, current);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `[${correlationId}] Failed to load online sessions for BAs: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+
+    return result;
+  }
+
+  /**
+   * Paginated login/logout history from auth.audit_log_entries for a Brand Ambassador.
+   */
+  async getBrandAmbassadorLoginHistory(
+    baId: string,
+    correlationId: string,
+    page: number = 1,
+    limit: number = 20,
+  ): Promise<{
+    items: Array<{
+      id: string;
+      action: string;
+      createdAt: Date;
+      ipAddress: string | null;
+    }>;
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    };
+  }> {
+    const validatedPage = Math.max(1, page);
+    const validatedLimit = Math.min(100, Math.max(1, limit));
+    const skip = (validatedPage - 1) * validatedLimit;
+
+    const brandAmbassador = await this.prismaService.brandAmbassador.findUnique({
+      where: { id: baId },
+      select: { userId: true },
+    });
+
+    if (!brandAmbassador) {
+      throw new NotFoundException(`Brand Ambassador with ID ${baId} not found`);
+    }
+
+    const userId = brandAmbassador.userId;
+
+    try {
+      const [countRows, items] = await Promise.all([
+        this.prismaService.$queryRaw<Array<{ count: bigint }>>`
+          SELECT COUNT(*)::bigint AS count
+          FROM auth.audit_log_entries
+          WHERE payload->>'actor_id' = ${userId}
+            AND payload->>'action' IN ('login', 'logout')
+        `,
+        this.prismaService.$queryRaw<
+          Array<{
+            id: string;
+            action: string;
+            created_at: Date;
+          }>
+        >`
+          SELECT
+            id::text AS id,
+            payload->>'action' AS action,
+            created_at
+          FROM auth.audit_log_entries
+          WHERE payload->>'actor_id' = ${userId}
+            AND payload->>'action' IN ('login', 'logout')
+          ORDER BY created_at DESC
+          LIMIT ${validatedLimit}
+          OFFSET ${skip}
+        `,
+      ]);
+
+      const total = Number(countRows[0]?.count ?? 0);
+      const totalPages = total === 0 ? 0 : Math.ceil(total / validatedLimit);
+
+      this.logger.log(
+        `[${correlationId}] Login history for BA ${baId}: page ${validatedPage}, ${items.length} of ${total}`,
+      );
+
+      return {
+        items: items.map((row) => ({
+          id: row.id,
+          action: row.action,
+          createdAt: row.created_at,
+          ipAddress: null,
+        })),
+        pagination: {
+          page: validatedPage,
+          limit: validatedLimit,
+          total,
+          totalPages,
+        },
+      };
+    } catch (error) {
+      this.logger.error(
+        `[${correlationId}] Error getting login history for BA ${baId}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        error instanceof Error ? error.stack : undefined,
+      );
       throw error;
     }
   }

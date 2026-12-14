@@ -29,6 +29,7 @@ import {
   type LctPendingRow,
 } from '@/lib/api'
 import { AlertTriangle, Download, Loader2, RefreshCw, UserPlus, ArrowRightLeft, UserCog, CircleAlert } from 'lucide-react'
+import { PageHeader } from '@/components/app-page-header'
 import {
   Tooltip,
   TooltipContent,
@@ -387,23 +388,21 @@ export default function LctExportsAdminPage() {
   }
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">LCT Customer Export</h1>
-          <p className="text-sm text-muted-foreground">
-            Sync member changes to LCT Africa via CSV email
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => {
-          if (tab === 'pending') void loadPending()
-          if (tab === 'history') void loadHistory()
-          if (tab === 'errors') void loadErrors()
-        }}>
-          <RefreshCw className="h-4 w-4 mr-2" />
-          Refresh
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="LCT Customer Export"
+        description="Sync member changes to LCT Africa via CSV email"
+        actions={
+          <Button variant="outline" size="sm" onClick={() => {
+            if (tab === 'pending') void loadPending()
+            if (tab === 'history') void loadHistory()
+            if (tab === 'errors') void loadErrors()
+          }}>
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Refresh
+          </Button>
+        }
+      />
 
       <div className="flex gap-2 border-b">
         {(['pending', 'history', 'errors'] as Tab[]).map((t) => (

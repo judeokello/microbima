@@ -1,14 +1,18 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import * as Sentry from '@sentry/nextjs';
+import { PageHeader } from '@/components/app-page-header';
 
 interface Scheme {
   id: number;
@@ -34,6 +38,11 @@ interface PaginationInfo {
   hasPreviousPage: boolean;
 }
 
+interface NamedOption {
+  id: number;
+  name: string;
+}
+
 interface SchemesResponse {
   status: number;
   correlationId: string;
@@ -50,6 +59,16 @@ export default function SchemesPage() {
   const [error, setError] = useState<string | null>(null);
   const [pageSize, setPageSize] = useState(20);
   const [currentPage, setCurrentPage] = useState(1);
+  const [schemeNameInput, setSchemeNameInput] = useState('');
+  const [underwriterInput, setUnderwriterInput] = useState('all');
+  const [packageInput, setPackageInput] = useState('all');
+  const [appliedFilters, setAppliedFilters] = useState({
+    schemeName: '',
+    underwriterId: '',
+    packageId: '',
+  });
+  const [underwriters, setUnderwriters] = useState<NamedOption[]>([]);
+  const [packages, setPackages] = useState<NamedOption[]>([]);
 
   const getSupabaseToken = async () => {
     const { data: session } = await supabase.auth.getSession();
@@ -65,6 +84,9 @@ export default function SchemesPage() {
         page: currentPage.toString(),
         pageSize: pageSize.toString(),
       });
+      if (appliedFilters.schemeName) params.set('schemeName', appliedFilters.schemeName);
+      if (appliedFilters.underwriterId) params.set('underwriterId', appliedFilters.underwriterId);
+      if (appliedFilters.packageId) params.set('packageId', appliedFilters.packageId);
 
       const response = await fetch(
         `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/product-management/schemes-with-counts?${params}`,
@@ -94,6 +116,7 @@ export default function SchemesPage() {
           extra: {
             page: currentPage,
             pageSize,
+            ...appliedFilters,
           },
         });
       }
@@ -101,11 +124,57 @@ export default function SchemesPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, pageSize]);
+  }, [currentPage, pageSize, appliedFilters]);
+
+  const fetchPickers = useCallback(async () => {
+    try {
+      const token = await getSupabaseToken();
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        'x-correlation-id': `req-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      };
+      const [underwritersRes, packagesRes] = await Promise.all([
+        fetch(`${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/underwriters?page=1&pageSize=100`, {
+          headers,
+        }),
+        fetch(`${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/product-management/packages?includeInactive=true`, {
+          headers,
+        }),
+      ]);
+      if (underwritersRes.ok) {
+        const data = await underwritersRes.json();
+        setUnderwriters(
+          (data.data ?? []).map((u: { id: number; name: string }) => ({ id: u.id, name: u.name })),
+        );
+      }
+      if (packagesRes.ok) {
+        const data = await packagesRes.json();
+        setPackages(
+          (data.data ?? []).map((p: { id: number; name: string }) => ({ id: p.id, name: p.name })),
+        );
+      }
+    } catch (err) {
+      console.error('Error fetching scheme search pickers:', err);
+    }
+  }, []);
 
   useEffect(() => {
     fetchSchemes();
   }, [fetchSchemes]);
+
+  useEffect(() => {
+    fetchPickers();
+  }, [fetchPickers]);
+
+  const handleSearch = (event?: FormEvent) => {
+    event?.preventDefault();
+    setCurrentPage(1);
+    setAppliedFilters({
+      schemeName: schemeNameInput.trim(),
+      underwriterId: underwriterInput === 'all' ? '' : underwriterInput,
+      packageId: packageInput === 'all' ? '' : packageInput,
+    });
+  };
 
   const handlePageSizeChange = (newPageSize: string) => {
     setPageSize(parseInt(newPageSize));
@@ -127,18 +196,16 @@ export default function SchemesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Schemes</h1>
-          <p className="text-muted-foreground mt-2">
-            View all schemes across underwriters and packages
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => fetchSchemes()} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
-      </div>
+      <PageHeader
+        title="Schemes"
+        description="View all schemes across underwriters and packages"
+        actions={
+          <Button variant="outline" onClick={() => fetchSchemes()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        }
+      />
 
       {error && (
         <Card className="border-red-200 bg-red-50">
@@ -156,6 +223,55 @@ export default function SchemesPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <form
+            className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4 items-end"
+            onSubmit={handleSearch}
+          >
+            <div className="space-y-1">
+              <Label htmlFor="schemeNameSearch">Scheme name</Label>
+              <Input
+                id="schemeNameSearch"
+                value={schemeNameInput}
+                onChange={(e) => setSchemeNameInput(e.target.value)}
+                placeholder="Part of the scheme name"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Underwriter</Label>
+              <Select value={underwriterInput} onValueChange={setUnderwriterInput}>
+                <SelectTrigger className="w-full" aria-label="Underwriter">
+                  <SelectValue placeholder="Any underwriter" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Any underwriter</SelectItem>
+                  {underwriters.map((u) => (
+                    <SelectItem key={u.id} value={String(u.id)}>
+                      {u.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Package</Label>
+              <Select value={packageInput} onValueChange={setPackageInput}>
+                <SelectTrigger className="w-full" aria-label="Package">
+                  <SelectValue placeholder="Any package" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Any package</SelectItem>
+                  {packages.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button type="submit" disabled={loading}>
+              Search
+            </Button>
+          </form>
           {schemes.length === 0 ? (
             <div className="text-center py-8">
               <p className="text-muted-foreground">No schemes found</p>

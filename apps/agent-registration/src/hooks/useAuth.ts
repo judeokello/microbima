@@ -106,9 +106,12 @@ export function useAuth() {
     return () => subscription.unsubscribe()
   }, [])
 
-  // Load setup-based requisition access (stand-in / nominated approvers)
+  // Load setup-based requisition access (stand-in / nominated approvers).
+  // Depend on user id only — token refresh creates a new user object and must not
+  // retrigger this (that caused full-layout loading flashes / remount loops).
+  const userId = authState.user?.id
   useEffect(() => {
-    if (!authState.user || authState.loading) {
+    if (!userId || authState.loading) {
       return
     }
 
@@ -137,7 +140,7 @@ export function useAuth() {
     return () => {
       cancelled = true
     }
-  }, [authState.user, authState.loading])
+  }, [userId, authState.loading])
 
   // Role checking functions
   const checkRole = (role: UserRole): boolean => {
