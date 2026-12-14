@@ -9,6 +9,39 @@ export class MessagingOutboxRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
+   * Cheap existence check used by the worker idle path.
+   * Avoids opening a claim transaction / FOR UPDATE when the queue is empty.
+   */
+  async hasEligibleDeliveries(): Promise<boolean> {
+    const now = new Date();
+    const rows = await this.prisma.$queryRaw<Array<{ exists: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM messaging_deliveries
+        WHERE status IN ('PENDING', 'RETRY_WAIT')
+          AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= ${now})
+      ) AS exists
+    `;
+    return Boolean(rows[0]?.exists);
+  }
+
+  /**
+   * Count due outbox rows created after `since` (used to detect missed wakes:
+   * safety-net should rarely see brand-new PENDING work).
+   */
+  async countDueDeliveriesCreatedSince(since: Date): Promise<number> {
+    const now = new Date();
+    const rows = await this.prisma.$queryRaw<Array<{ count: bigint | number }>>`
+      SELECT COUNT(*)::bigint AS count
+      FROM messaging_deliveries
+      WHERE status IN ('PENDING', 'RETRY_WAIT')
+        AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= ${now})
+        AND "createdAt" >= ${since}
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  /**
    * Claim eligible deliveries atomically using FOR UPDATE SKIP LOCKED.
    * Returns claimed deliveries (status updated to PROCESSING).
    */

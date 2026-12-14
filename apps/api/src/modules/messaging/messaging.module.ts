@@ -6,6 +6,7 @@ import { MessagingWorker } from './messaging.worker';
 import { PaymentMessagingService } from './payment-messaging.service';
 import { PolicyLifecycleMessagingService } from './policy-lifecycle-messaging.service';
 import { MessagingOutboxRepository } from './messaging-outbox.repository';
+import { MessagingOutboxWakeService } from './messaging-outbox-wake.service';
 import { SystemSettingsService } from './settings/system-settings.service';
 import { TemplateResolverService } from './rendering/template-resolver.service';
 import { PlaceholderRendererService } from './rendering/placeholder-renderer.service';
@@ -40,6 +41,7 @@ import { AfricasTalkingWebhookController } from '../../controllers/webhooks/mess
     PaymentMessagingService,
     PolicyLifecycleMessagingService,
     MessagingOutboxRepository,
+    MessagingOutboxWakeService,
     SystemSettingsService,
     MessagingTemplatesService,
     MessagingRoutesService,

@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { SupabaseService } from '../../../services/supabase.service';
 import { SystemSettingsService } from '../settings/system-settings.service';
+import { MessagingOutboxWakeService } from '../messaging-outbox-wake.service';
 import { CampaignPreflightService } from './campaign-preflight.service';
 import { applyNonProdMessagingPrefix, getNonProdMessagingTag } from '../non-prod-messaging.util';
 import { tryToNationalPhoneNumber } from '../../../utils/phone-number.util';
@@ -19,6 +20,7 @@ export class CampaignDispatcher {
     private readonly systemSettings: SystemSettingsService,
     private readonly preflightService: CampaignPreflightService,
     private readonly supabaseService: SupabaseService,
+    private readonly outboxWake: MessagingOutboxWakeService,
   ) {}
 
   @Cron('*/15 * * * * *')
@@ -177,6 +179,11 @@ export class CampaignDispatcher {
           `Failed to create delivery for campaign ${campaignId}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+    }
+
+    const createdCount = preflight.sendable.length - failureCount;
+    if (createdCount > 0) {
+      this.outboxWake.notifyWorkAvailable();
     }
 
     const terminalStatus =
