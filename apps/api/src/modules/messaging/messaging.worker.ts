@@ -1,9 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ConfigurationService } from '../../config/configuration.service';
 import { SystemSettingsService } from './settings/system-settings.service';
 import { MessagingOutboxRepository } from './messaging-outbox.repository';
+import { MessagingOutboxWakeService } from './messaging-outbox-wake.service';
 import { TemplateResolverService } from './rendering/template-resolver.service';
 import { PlaceholderRendererService } from './rendering/placeholder-renderer.service';
 import { AfricasTalkingSmsService } from './providers/sms-africas-talking.service';
@@ -19,16 +19,41 @@ import { normalizePhoneNumber } from '../../utils/phone-number.util';
 /** Claimed delivery shape (includes optional dynamicAttachmentSpecs). */
 type ClaimedDelivery = Awaited<ReturnType<MessagingOutboxRepository['claimEligibleDeliveries']>>[number];
 
+/**
+ * Rare safety-net poll when the queue looks idle.
+ * Not 5s: wake-on-enqueue covers the hot path; this only catches retries,
+ * delayed nextAttemptAt, and missed wakes (e.g. other pods / crashes).
+ */
+export const MESSAGING_OUTBOX_SAFETY_NET_POLL_MS = 60_000;
+/** How often to recover orphaned PROCESSING rows. */
+const STALE_RESET_INTERVAL_MS = 5 * 60_000;
+/** Brief re-check after a drain that looked empty (race with concurrent enqueue). */
+const DRAIN_SETTLE_MS = 250;
+/**
+ * If the safety net finds due rows created this recently, wake likely failed —
+ * emit warn + Sentry so silent 60s latency is visible.
+ */
+const WAKE_MISS_RECENT_MS = 50_000;
+
+type TickReason = 'wake' | 'safety-net' | 'drain';
+
 @Injectable()
-export class MessagingWorker {
+export class MessagingWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MessagingWorker.name);
   private isProcessing = false;
+  private destroyed = false;
+  private timer: NodeJS.Timeout | null = null;
+  private wakeRequested = false;
+  private lastStaleResetAtMs = 0;
+  /** Why the upcoming / current tick was scheduled. */
+  private tickReason: TickReason = 'safety-net';
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigurationService,
     private readonly systemSettings: SystemSettingsService,
     private readonly outbox: MessagingOutboxRepository,
+    private readonly wake: MessagingOutboxWakeService,
     private readonly templateResolver: TemplateResolverService,
     private readonly placeholderRenderer: PlaceholderRendererService,
     private readonly smsProvider: AfricasTalkingSmsService,
@@ -38,45 +63,157 @@ export class MessagingWorker {
     private readonly attachmentTemplates: MessagingAttachmentTemplatesService,
   ) {}
 
+  onModuleInit() {
+    this.wake.register(() => this.onWake());
+    // Safety net starts after one interval; enqueue wake covers anything before that.
+    this.schedule(MESSAGING_OUTBOX_SAFETY_NET_POLL_MS, 'safety-net');
+  }
+
+  onModuleDestroy() {
+    this.destroyed = true;
+    this.wake.unregister();
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private onWake() {
+    if (this.destroyed) return;
+    this.wakeRequested = true;
+    // Run ASAP (coalesce: if already processing, tickOnce will loop while wakeRequested).
+    this.schedule(0, 'wake');
+  }
+
+  private schedule(delayMs: number, reason: TickReason) {
+    if (this.destroyed) return;
+    this.tickReason = reason;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      void this.runLoop();
+    }, Math.max(0, delayMs));
+  }
+
+  private async runLoop() {
+    try {
+      await this.tickOnce();
+    } catch (error) {
+      this.logger.error(
+        `Messaging worker tick failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+      this.schedule(MESSAGING_OUTBOX_SAFETY_NET_POLL_MS, 'safety-net');
+    }
+  }
+
   /**
-   * T030: Scheduled outbox processor.
-   * Polls for eligible deliveries, renders, and sends them.
+   * One pass: optional stale recovery, cheap EXISTS, claim+send if needed.
+   * Reschedules either immediately (more work / wake), after a short settle, or safety-net.
    */
-  @Cron('*/5 * * * * *')
-  async tick() {
+  private async tickOnce(): Promise<void> {
     if (this.isProcessing) {
-      this.logger.debug('Skipping tick - previous batch still processing');
       return;
     }
 
     this.isProcessing = true;
+    let nextDelayMs = MESSAGING_OUTBOX_SAFETY_NET_POLL_MS;
+    let nextReason: TickReason = 'safety-net';
+    const reasonForThisTick = this.tickReason;
+
     try {
-      // Recover any deliveries orphaned in PROCESSING by a previous pod restart/crash.
-      await this.outbox.resetStaleProcessingDeliveries();
+      this.wakeRequested = false;
+
+      const now = Date.now();
+      if (now - this.lastStaleResetAtMs >= STALE_RESET_INTERVAL_MS) {
+        await this.outbox.resetStaleProcessingDeliveries();
+        this.lastStaleResetAtMs = now;
+      }
 
       const settings = await this.systemSettings.getSnapshot();
-      const deliveries = await this.outbox.claimEligibleDeliveries(settings.workerBatchSize);
+      const hasWork = await this.outbox.hasEligibleDeliveries();
 
-      if (deliveries.length === 0) {
-        this.logger.debug('No eligible deliveries to process');
+      if (!hasWork) {
+        this.logger.debug('Outbox empty; next safety-net poll in 60s (unless woken)');
+        nextDelayMs = MESSAGING_OUTBOX_SAFETY_NET_POLL_MS;
+        nextReason = 'safety-net';
         return;
       }
 
-      this.logger.log(`Processing ${deliveries.length} claimed deliveries`);
+      // Visibility: safety-net should almost never see brand-new PENDING rows.
+      if (reasonForThisTick === 'safety-net') {
+        await this.reportPossibleWakeMiss();
+      }
 
-      // Process each delivery
+      const deliveries = await this.outbox.claimEligibleDeliveries(settings.workerBatchSize);
+      if (deliveries.length === 0) {
+        nextDelayMs = DRAIN_SETTLE_MS;
+        nextReason = 'drain';
+        return;
+      }
+
+      this.logger.log(
+        `Processing ${deliveries.length} claimed deliveries (tickReason=${reasonForThisTick})`,
+      );
+
       for (const delivery of deliveries) {
         try {
           await this.processDelivery(delivery);
         } catch (error) {
           this.logger.error(
             `Error processing delivery ${delivery.id}: ${error instanceof Error ? error.message : 'Unknown error'}`,
-            error instanceof Error ? error.stack : undefined
+            error instanceof Error ? error.stack : undefined,
           );
         }
       }
+
+      // Full batch ⇒ likely more work; otherwise brief settle then safety net if still empty.
+      if (deliveries.length >= settings.workerBatchSize) {
+        nextDelayMs = 0;
+        nextReason = 'drain';
+      } else {
+        nextDelayMs = DRAIN_SETTLE_MS;
+        nextReason = 'drain';
+      }
     } finally {
       this.isProcessing = false;
+      // Wake during this pass: run again immediately.
+      if (this.wakeRequested) {
+        nextDelayMs = 0;
+        nextReason = 'wake';
+      }
+      this.schedule(nextDelayMs, nextReason);
+    }
+  }
+
+  /** Warn when the 60s backup poll finds work that enqueue should have woken. */
+  private async reportPossibleWakeMiss(): Promise<void> {
+    try {
+      const since = new Date(Date.now() - WAKE_MISS_RECENT_MS);
+      const recentDue = await this.outbox.countDueDeliveriesCreatedSince(since);
+      if (recentDue <= 0) {
+        // Likely legitimate: retries whose nextAttemptAt just became due.
+        this.logger.log(
+          `Safety-net poll found due outbox work (no recent creates in last ${WAKE_MISS_RECENT_MS}ms; likely retry/schedule)`,
+        );
+        return;
+      }
+
+      const message =
+        `Messaging outbox wake may have been missed: safety-net found ${recentDue} due ` +
+        `delivery(ies) created in the last ${WAKE_MISS_RECENT_MS}ms. Messages may lag ~60s until backup poll.`;
+      this.logger.warn(message);
+      Sentry.captureMessage(message, {
+        level: 'warning',
+        tags: {
+          service: 'MessagingWorker',
+          operation: 'safetyNetWakeMiss',
+        },
+        extra: { recentDue, wakeMissRecentMs: WAKE_MISS_RECENT_MS },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed wake-miss check: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      );
     }
   }
 

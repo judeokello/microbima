@@ -5,6 +5,7 @@ describe('CampaignDispatcher', () => {
   let prisma: any;
   let systemSettings: { getSnapshot: jest.Mock };
   let preflightService: { run: jest.Mock };
+  let outboxWake: { notifyWorkAvailable: jest.Mock };
 
   beforeEach(() => {
     prisma = {
@@ -65,11 +66,13 @@ describe('CampaignDispatcher', () => {
     const supabase = {
       getUserMessagingContacts: jest.fn().mockResolvedValue({ phone: '254711111111', email: 'a@b.com' }),
     };
+    outboxWake = { notifyWorkAvailable: jest.fn() };
     dispatcher = new CampaignDispatcher(
       prisma,
       systemSettings as any,
       preflightService as any,
       supabase as any,
+      outboxWake as any,
     );
   });
 
@@ -82,6 +85,7 @@ describe('CampaignDispatcher', () => {
         data: expect.objectContaining({ status: 'DISPATCHING' }),
       }),
     );
+    expect(outboxWake.notifyWorkAvailable).toHaveBeenCalled();
     expect(prisma.messagingDelivery.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
