@@ -27,7 +27,9 @@ export class InternalLctExportsController {
 
   @Get('pending')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'List pending LCT sync targets grouped by principal' })
+  @ApiOperation({
+    summary: 'List pending LCT sync targets grouped by principal (paginated by principal group)',
+  })
   async getPending(
     @User() user: AuthenticatedUser,
     @CorrelationId() correlationId: string | undefined,
@@ -36,7 +38,9 @@ export class InternalLctExportsController {
     @Query('memberNumber') memberNumber?: string,
     @Query('phone') phone?: string,
     @Query('product') product?: string,
-    @Query('scheme') scheme?: string
+    @Query('scheme') scheme?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string
   ) {
     this.lctExportService.assertAdmin(user.roles ?? []);
     const data = await this.lctExportService.getPending({
@@ -46,6 +50,8 @@ export class InternalLctExportsController {
       phone,
       product,
       scheme,
+      page: page ? parseInt(page, 10) : undefined,
+      pageSize: pageSize ? parseInt(pageSize, 10) : undefined,
     });
     return {
       status: HttpStatus.OK,
@@ -59,10 +65,15 @@ export class InternalLctExportsController {
   @HttpCode(HttpStatus.OK)
   async getErrors(
     @User() user: AuthenticatedUser,
-    @CorrelationId() correlationId: string | undefined
+    @CorrelationId() correlationId: string | undefined,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string
   ) {
     this.lctExportService.assertAdmin(user.roles ?? []);
-    const data = await this.lctExportService.getErrors();
+    const data = await this.lctExportService.getErrors(
+      page ? parseInt(page, 10) : undefined,
+      pageSize ? parseInt(pageSize, 10) : undefined
+    );
     return {
       status: HttpStatus.OK,
       correlationId: correlationId ?? 'unknown',
@@ -75,10 +86,15 @@ export class InternalLctExportsController {
   @HttpCode(HttpStatus.OK)
   async listBatches(
     @User() user: AuthenticatedUser,
-    @CorrelationId() correlationId: string | undefined
+    @CorrelationId() correlationId: string | undefined,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string
   ) {
     this.lctExportService.assertAdmin(user.roles ?? []);
-    const data = await this.lctExportService.listBatches();
+    const data = await this.lctExportService.listBatches(
+      page ? parseInt(page, 10) : undefined,
+      pageSize ? parseInt(pageSize, 10) : undefined
+    );
     return {
       status: HttpStatus.OK,
       correlationId: correlationId ?? 'unknown',

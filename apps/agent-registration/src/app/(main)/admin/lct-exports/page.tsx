@@ -25,6 +25,7 @@ import {
   getLctRecipientConfig,
   sendLctBatch,
   type LctOpenBatch,
+  type LctPagination,
   type LctPendingGroup,
   type LctPendingRow,
 } from '@/lib/api'
@@ -157,6 +158,53 @@ function rowCheckboxId(row: LctPendingRow) {
   return row.id
 }
 
+const EMPTY_PAGINATION: LctPagination = { page: 1, pageSize: 10, total: 0, totalPages: 0 }
+
+function Pager({
+  pagination,
+  onPageChange,
+  label,
+}: {
+  pagination: LctPagination
+  onPageChange: (page: number) => void
+  label: string
+}) {
+  if (pagination.totalPages <= 1) {
+    return pagination.total > 0 ? (
+      <p className="text-xs text-muted-foreground">
+        {pagination.total} {label}
+      </p>
+    ) : null
+  }
+  return (
+    <div className="flex items-center justify-between gap-3 text-sm">
+      <p className="text-muted-foreground">
+        Page {pagination.page} of {pagination.totalPages} · {pagination.total} {label}
+      </p>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={pagination.page <= 1}
+          onClick={() => onPageChange(pagination.page - 1)}
+        >
+          Previous
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={pagination.page >= pagination.totalPages}
+          onClick={() => onPageChange(pagination.page + 1)}
+        >
+          Next
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export default function LctExportsAdminPage() {
   const [tab, setTab] = useState<Tab>('pending')
   const [loading, setLoading] = useState(false)
@@ -172,8 +220,23 @@ export default function LctExportsAdminPage() {
     product: '',
     scheme: '',
   })
+  const [pendingPage, setPendingPage] = useState(1)
+  const [pendingPagination, setPendingPagination] = useState<LctPagination>({
+    ...EMPTY_PAGINATION,
+    pageSize: 10,
+  })
   const [batches, setBatches] = useState<LctOpenBatch[]>([])
+  const [historyPage, setHistoryPage] = useState(1)
+  const [historyPagination, setHistoryPagination] = useState<LctPagination>({
+    ...EMPTY_PAGINATION,
+    pageSize: 30,
+  })
   const [errors, setErrors] = useState<Array<Record<string, unknown>>>([])
+  const [errorsPage, setErrorsPage] = useState(1)
+  const [errorsPagination, setErrorsPagination] = useState<LctPagination>({
+    ...EMPTY_PAGINATION,
+    pageSize: 30,
+  })
   const [batchDetail, setBatchDetail] = useState<Record<string, unknown> | null>(null)
 
   const [sendOpen, setSendOpen] = useState(false)
@@ -184,7 +247,7 @@ export default function LctExportsAdminPage() {
   const [bodyHtml, setBodyHtml] = useState('')
   const [subjectPreview, setSubjectPreview] = useState('Maisha Poa Customer Export - …')
 
-  const loadPending = useCallback(async () => {
+  const loadPending = useCallback(async (page = pendingPage) => {
     setLoading(true)
     setError(null)
     try {
@@ -195,47 +258,66 @@ export default function LctExportsAdminPage() {
         phone: filters.phone || undefined,
         product: filters.product || undefined,
         scheme: filters.scheme || undefined,
+        page,
+        pageSize: 10,
       })
       setGroups(res.data.groups)
       setOpenBatch(res.data.openBatch)
+      setPendingPagination(res.data.pagination)
+      setPendingPage(res.data.pagination.page)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load pending')
     } finally {
       setLoading(false)
     }
-  }, [filters])
+  }, [filters, pendingPage])
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (page = historyPage) => {
     setLoading(true)
     setError(null)
     try {
-      const res = await getLctBatches()
-      setBatches(res.data)
+      const res = await getLctBatches({ page, pageSize: 30 })
+      setBatches(res.data.items)
+      setHistoryPagination(res.data.pagination)
+      setHistoryPage(res.data.pagination.page)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load history')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [historyPage])
 
-  const loadErrors = useCallback(async () => {
+  const loadErrors = useCallback(async (page = errorsPage) => {
     setLoading(true)
     setError(null)
     try {
-      const res = await getLctErrors()
-      setErrors(res.data as Array<Record<string, unknown>>)
+      const res = await getLctErrors({ page, pageSize: 30 })
+      setErrors(res.data.items as Array<Record<string, unknown>>)
+      setErrorsPagination(res.data.pagination)
+      setErrorsPage(res.data.pagination.page)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load errors')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [errorsPage])
 
   useEffect(() => {
-    if (tab === 'pending') void loadPending()
-    if (tab === 'history') void loadHistory()
-    if (tab === 'errors') void loadErrors()
-  }, [tab, loadPending, loadHistory, loadErrors])
+    if (tab === 'pending') void loadPending(pendingPage)
+    if (tab === 'history') void loadHistory(historyPage)
+    if (tab === 'errors') void loadErrors(errorsPage)
+    // Intentionally depend on tab + page; filter blur/enter calls loadPending(1) explicitly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, pendingPage, historyPage, errorsPage])
+
+  const applyPendingFilters = () => {
+    setSelected(new Set())
+    if (pendingPage !== 1) {
+      setPendingPage(1)
+    } else {
+      void loadPending(1)
+    }
+  }
 
   const selectablePendingIds = useMemo(() => {
     const ids: string[] = []
@@ -268,7 +350,7 @@ export default function LctExportsAdminPage() {
     try {
       await createLctBatch(Array.from(selected))
       setSelected(new Set())
-      await loadPending()
+      await loadPending(pendingPage)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export failed')
     } finally {
@@ -311,7 +393,7 @@ export default function LctExportsAdminPage() {
         bodyHtml,
       })
       setSendOpen(false)
-      await loadPending()
+      await loadPending(pendingPage)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Send failed')
     } finally {
@@ -325,7 +407,7 @@ export default function LctExportsAdminPage() {
     setLoading(true)
     try {
       await cancelLctBatch(openBatch.id)
-      await loadPending()
+      await loadPending(pendingPage)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Cancel failed')
     } finally {
@@ -394,9 +476,9 @@ export default function LctExportsAdminPage() {
         description="Sync member changes to LCT Africa via CSV email"
         actions={
           <Button variant="outline" size="sm" onClick={() => {
-            if (tab === 'pending') void loadPending()
-            if (tab === 'history') void loadHistory()
-            if (tab === 'errors') void loadErrors()
+            if (tab === 'pending') void loadPending(pendingPage)
+            if (tab === 'history') void loadHistory(historyPage)
+            if (tab === 'errors') void loadErrors(errorsPage)
           }}>
             <RefreshCw className="h-4 w-4 mr-2" />
             Refresh
@@ -467,9 +549,9 @@ export default function LctExportsAdminPage() {
                 <Input
                   value={filters[key]}
                   onChange={(e) => setFilters((f) => ({ ...f, [key]: e.target.value }))}
-                  onBlur={() => void loadPending()}
+                  onBlur={() => applyPendingFilters()}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') void loadPending()
+                    if (e.key === 'Enter') applyPendingFilters()
                   }}
                 />
               </div>
@@ -486,7 +568,7 @@ export default function LctExportsAdminPage() {
                 onChange={(e) => toggleAll(e.target.checked)}
                 disabled={!!openBatch || !selectablePendingIds.length}
               />
-              Select all eligible ({selected.size})
+              Select all eligible on this page ({selected.size})
             </label>
             <Button
               onClick={() => void handleExport()}
@@ -550,6 +632,15 @@ export default function LctExportsAdminPage() {
               </tbody>
             </table>
           </div>
+
+          <Pager
+            pagination={pendingPagination}
+            label="principal groups"
+            onPageChange={(page) => {
+              setSelected(new Set())
+              setPendingPage(page)
+            }}
+          />
         </>
       )}
 
@@ -567,38 +658,58 @@ export default function LctExportsAdminPage() {
                 </tr>
               </thead>
               <tbody>
-                {batches.map((b) => (
-                  <tr key={b.id} className="border-b">
-                    <td className="p-2">{new Date(b.exportedAt).toLocaleString()}</td>
-                    <td className="p-2">
-                      <Badge variant="outline">{b.status}</Badge>
-                    </td>
-                    <td className="p-2">{b.rowCount}</td>
-                    <td className="p-2 font-mono text-xs">{b.filename}</td>
-                    <td className="p-2 space-x-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={async () => {
-                          const res = await getLctBatch(b.id)
-                          setBatchDetail(res.data)
-                        }}
-                      >
-                        Detail
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void handleDownload(b.id, b.filename)}
-                      >
-                        <Download className="h-4 w-4" />
-                      </Button>
+                {loading && !batches.length ? (
+                  <tr>
+                    <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                      <Loader2 className="h-5 w-5 animate-spin inline mr-2" />
+                      Loading…
                     </td>
                   </tr>
-                ))}
+                ) : !batches.length ? (
+                  <tr>
+                    <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                      No export history
+                    </td>
+                  </tr>
+                ) : (
+                  batches.map((b) => (
+                    <tr key={b.id} className="border-b">
+                      <td className="p-2">{new Date(b.exportedAt).toLocaleString()}</td>
+                      <td className="p-2">
+                        <Badge variant="outline">{b.status}</Badge>
+                      </td>
+                      <td className="p-2">{b.rowCount}</td>
+                      <td className="p-2 font-mono text-xs">{b.filename}</td>
+                      <td className="p-2 space-x-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={async () => {
+                            const res = await getLctBatch(b.id)
+                            setBatchDetail(res.data)
+                          }}
+                        >
+                          Detail
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void handleDownload(b.id, b.filename)}
+                        >
+                          <Download className="h-4 w-4" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
+          <Pager
+            pagination={historyPagination}
+            label="batches"
+            onPageChange={setHistoryPage}
+          />
           {batchDetail && (
             <div className="rounded-md border p-4 space-y-2">
               <div className="flex justify-between">
@@ -616,48 +727,62 @@ export default function LctExportsAdminPage() {
       )}
 
       {tab === 'errors' && (
-        <div className="overflow-x-auto rounded-md border">
-          <table className="w-full text-sm">
-            <thead className={TABLE_HEAD_CLASS}>
-              <tr>
-                <th className="p-2">Error</th>
-                <th className="p-2">Member #</th>
-                <th className="p-2">Customer</th>
-                <th className="p-2">Product</th>
-                <th className="p-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {!errors.length ? (
+        <div className="space-y-4">
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm">
+              <thead className={TABLE_HEAD_CLASS}>
                 <tr>
-                  <td colSpan={5} className="p-6 text-center text-muted-foreground">
-                    No LCT errors
-                  </td>
+                  <th className="p-2">Error</th>
+                  <th className="p-2">Member #</th>
+                  <th className="p-2">Customer</th>
+                  <th className="p-2">Product</th>
+                  <th className="p-2" />
                 </tr>
-              ) : (
-                errors.map((row) => (
-                  <tr key={String(row.id)} className="border-b">
-                    <td className="p-2">
-                      <Badge variant="destructive">{String(row.errorCode)}</Badge>
-                    </td>
-                    <td className="p-2 font-mono text-xs">{String(row.memberNumber)}</td>
-                    <td className="p-2 font-mono text-xs">{String(row.customerId)}</td>
-                    <td className="p-2">
-                      {String((row.policy as { productName?: string } | undefined)?.productName ?? '—')}
-                    </td>
-                    <td className="p-2">
-                      <Link
-                        href={`/admin/customer/${String(row.customerId)}`}
-                        className="text-blue-600 hover:underline text-xs"
-                      >
-                        Fix on customer
-                      </Link>
+              </thead>
+              <tbody>
+                {loading && !errors.length ? (
+                  <tr>
+                    <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                      <Loader2 className="h-5 w-5 animate-spin inline mr-2" />
+                      Loading…
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : !errors.length ? (
+                  <tr>
+                    <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                      No LCT errors
+                    </td>
+                  </tr>
+                ) : (
+                  errors.map((row) => (
+                    <tr key={String(row.id)} className="border-b">
+                      <td className="p-2">
+                        <Badge variant="destructive">{String(row.errorCode)}</Badge>
+                      </td>
+                      <td className="p-2 font-mono text-xs">{String(row.memberNumber)}</td>
+                      <td className="p-2 font-mono text-xs">{String(row.customerId)}</td>
+                      <td className="p-2">
+                        {String((row.policy as { productName?: string } | undefined)?.productName ?? '—')}
+                      </td>
+                      <td className="p-2">
+                        <Link
+                          href={`/admin/customer/${String(row.customerId)}`}
+                          className="text-blue-600 hover:underline text-xs"
+                        >
+                          Fix on customer
+                        </Link>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <Pager
+            pagination={errorsPagination}
+            label="errors"
+            onPageChange={setErrorsPage}
+          />
         </div>
       )}
 
