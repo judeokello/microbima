@@ -8,14 +8,13 @@ Track of Supabase Free-plan **egress** pressure investigations and fixes (Dec 20
 
 ## Production verification backlog
 
-> **Do not close EO-001 / EO-002 until these are checked on production after Fly finish.**
-> Deployed to `master` (`37ad98d` / merge `aff5193`) but **not yet confirmed live** (deploy still rolling / no post-deploy `pg_stat_statements` delta yet as of 14 Dec 2026).
+> **Verified on production 14 Dec 2026** (after messaging wake deploy `37ad98d` / merge `aff5193`).
 
-| ID | Confirm when stable | How |
+| ID | Confirm when stable | Result |
 | --- | --- | --- |
-| EO-001 | Settings cache still calm | Meta/keys call rate stays ~≤1/min idle; `systemSettingsCacheRefreshSeconds = 120` |
-| EO-002 | Outbox idle poll dropped | `messaging_deliveries` due-scan / EXISTS ~1/min idle (was ~12.7/min); test SMS shows `tickReason=wake` promptly |
-| EO-003 | Wake-miss visibility usable (shipped with EO-002) | Healthy traffic: sends show `tickReason=wake`, no Sentry `safetyNetWakeMiss` flood; if wake broken, warning appears when safety-net catches recent PENDING |
+| EO-001 | Settings cache still calm | **PASS** — `systemSettingsCacheRefreshSeconds = 120`; ~90s delta ≈ **0.7 keys/min**, **1.3 meta/min** |
+| EO-002 | Outbox idle poll dropped | **PASS** — deliveries poll ≈ **0.7/min** (was ~12.7/min); prod log `Processing … (tickReason=wake)` on IPN SMS |
+| EO-003 | Wake-miss visibility usable (shipped with EO-002) | **PASS (healthy path)** — wake used for real send; no `wake may have been missed` / safety-net catch of recent PENDING in sampled logs. Failure path remains code+Sentry ready |
 
 Come back here before declaring egress wins or tuning the next fix based on “fixed” rates.
 
