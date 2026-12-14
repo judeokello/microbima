@@ -41,6 +41,42 @@ import {
 
 const ADMIN_ROLE = 'registration_admin';
 
+/** Pending tab: page size is principal groups (dependants ride along). */
+export const LCT_PENDING_PAGE_SIZE = 10;
+/** History / Errors tabs: flat row page size. */
+export const LCT_HISTORY_PAGE_SIZE = 30;
+export const LCT_ERRORS_PAGE_SIZE = 30;
+
+type LctPendingFilters = {
+  name?: string;
+  idNumber?: string;
+  memberNumber?: string;
+  phone?: string;
+  product?: string;
+  scheme?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+type GroupKey = { customerId: string; policyId: string };
+
+function normalizePage(page?: number): number {
+  const n = Number(page);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+}
+
+function normalizePageSize(pageSize: number | undefined, fallback: number, max: number): number {
+  const n = Number(pageSize);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(max, Math.floor(n));
+}
+
+function paginationMeta(total: number, page: number, pageSize: number) {
+  const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
+  const safePage = totalPages === 0 ? 1 : Math.min(page, totalPages);
+  return { page: safePage, pageSize, total, totalPages };
+}
+
 @Injectable()
 export class LctExportService {
   private readonly logger = new Logger(LctExportService.name);
@@ -58,20 +94,157 @@ export class LctExportService {
     }
   }
 
-  async getPending(filters: {
-    name?: string;
-    idNumber?: string;
-    memberNumber?: string;
-    phone?: string;
-    product?: string;
-    scheme?: string;
-  }) {
+  private pendingTargetWhere(): Prisma.LctMemberSyncTargetWhereInput {
+    return {
+      pendingAction: { not: null },
+      openBatchId: null,
+      customer: { isTestUser: false },
+      OR: [{ errorCode: null }, { errorCode: 'MISSING_SPOUSE_ID' }],
+    };
+  }
+
+  private hasPendingTextFilters(filters: LctPendingFilters): boolean {
+    return Boolean(
+      filters.name?.trim() ||
+        filters.idNumber?.trim() ||
+        filters.memberNumber?.trim() ||
+        filters.phone?.trim() ||
+        filters.product?.trim() ||
+        filters.scheme?.trim()
+    );
+  }
+
+  /**
+   * Pending LCT exports grouped by principal (customerId + policyId).
+   * Paginated by principal group (default 10). Search is global across pending;
+   * a dependant match still returns the whole household group.
+   */
+  async getPending(filters: LctPendingFilters) {
+    const pageSize = normalizePageSize(filters.pageSize, LCT_PENDING_PAGE_SIZE, 50);
+    let page = normalizePage(filters.page);
+
+    const openBatch = await this.prisma.lctExportBatch.findFirst({
+      where: { status: LctExportBatchStatus.EXPORTED },
+      orderBy: { exportedAt: 'desc' },
+    });
+
+    let pageKeys: GroupKey[];
+    let totalGroups: number;
+
+    if (!this.hasPendingTextFilters(filters)) {
+      const countRows = await this.prisma.$queryRaw<Array<{ count: bigint | number }>>`
+        SELECT COUNT(*)::bigint AS count
+        FROM (
+          SELECT t."customerId", t."policyId"
+          FROM lct_member_sync_targets t
+          INNER JOIN customers c ON c.id = t."customerId"
+          WHERE t."pendingAction" IS NOT NULL
+            AND t."openBatchId" IS NULL
+            AND c."isTestUser" = false
+            AND (t."errorCode" IS NULL OR t."errorCode" = 'MISSING_SPOUSE_ID')
+          GROUP BY t."customerId", t."policyId"
+        ) g
+      `;
+      totalGroups = Number(countRows[0]?.count ?? 0);
+      const meta = paginationMeta(totalGroups, page, pageSize);
+      page = meta.page;
+      const offset = (page - 1) * pageSize;
+      pageKeys =
+        totalGroups === 0
+          ? []
+          : await this.prisma.$queryRaw<GroupKey[]>`
+              SELECT t."customerId", t."policyId"
+              FROM lct_member_sync_targets t
+              INNER JOIN customers c ON c.id = t."customerId"
+              WHERE t."pendingAction" IS NOT NULL
+                AND t."openBatchId" IS NULL
+                AND c."isTestUser" = false
+                AND (t."errorCode" IS NULL OR t."errorCode" = 'MISSING_SPOUSE_ID')
+              GROUP BY t."customerId", t."policyId"
+              ORDER BY t."customerId" ASC, t."policyId" ASC
+              LIMIT ${pageSize} OFFSET ${offset}
+            `;
+    } else {
+      const allKeys = await this.findMatchingPendingGroupKeys(filters);
+      totalGroups = allKeys.length;
+      const meta = paginationMeta(totalGroups, page, pageSize);
+      page = meta.page;
+      const start = (page - 1) * pageSize;
+      pageKeys = allKeys.slice(start, start + pageSize);
+    }
+
+    const groups =
+      pageKeys.length === 0 ? [] : await this.buildPendingGroupsForKeys(pageKeys);
+
+    return {
+      groups,
+      openBatch,
+      pagination: paginationMeta(totalGroups, page, pageSize),
+    };
+  }
+
+  /** Ordered distinct group keys whose household has at least one row matching filters. */
+  private async findMatchingPendingGroupKeys(filters: LctPendingFilters): Promise<GroupKey[]> {
+    const targets = await this.prisma.lctMemberSyncTarget.findMany({
+      where: this.pendingTargetWhere(),
+      include: {
+        policy: {
+          select: {
+            id: true,
+            productName: true,
+            staffNumber: true,
+            status: true,
+            policyNumber: true,
+            packageId: true,
+            customerId: true,
+          },
+        },
+      },
+      orderBy: [{ customerId: 'asc' }, { subjectType: 'asc' }, { memberNumber: 'asc' }],
+    });
+
+    const enriched = await this.enrichPendingTargets(targets);
+    const nameQ = filters.name?.trim().toLowerCase();
+    const idQ = filters.idNumber?.trim().toLowerCase();
+    const memberQ = filters.memberNumber?.trim().toLowerCase();
+    const phoneQ = filters.phone?.trim();
+    const productQ = filters.product?.trim().toLowerCase();
+    const schemeQ = filters.scheme?.trim().toLowerCase();
+
+    const matchingKeys = new Set<string>();
+    for (const row of enriched) {
+      if (nameQ && !row.personName.toLowerCase().includes(nameQ)) continue;
+      if (idQ && !row.idNumber.toLowerCase().includes(idQ)) continue;
+      if (memberQ && !row.memberNumber.toLowerCase().includes(memberQ)) continue;
+      if (phoneQ && !row.phone.includes(phoneQ)) continue;
+      if (productQ && !row.productName.toLowerCase().includes(productQ)) continue;
+      if (schemeQ && !row.schemeName.toLowerCase().includes(schemeQ)) continue;
+      matchingKeys.add(`${row.customerId}:${row.policyId}`);
+    }
+
+    const ordered: GroupKey[] = [];
+    const seen = new Set<string>();
+    for (const t of targets) {
+      const key = `${t.customerId}:${t.policyId}`;
+      if (!matchingKeys.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      ordered.push({ customerId: t.customerId, policyId: t.policyId });
+    }
+    return ordered;
+  }
+
+  private async buildPendingGroupsForKeys(pageKeys: GroupKey[]) {
     const targets = await this.prisma.lctMemberSyncTarget.findMany({
       where: {
-        pendingAction: { not: null },
-        openBatchId: null,
-        customer: { isTestUser: false },
-        OR: [{ errorCode: null }, { errorCode: 'MISSING_SPOUSE_ID' }],
+        AND: [
+          this.pendingTargetWhere(),
+          {
+            OR: pageKeys.map((k) => ({
+              customerId: k.customerId,
+              policyId: k.policyId,
+            })),
+          },
+        ],
       },
       include: {
         policy: {
@@ -89,134 +262,30 @@ export class LctExportService {
       orderBy: [{ customerId: 'asc' }, { subjectType: 'asc' }, { memberNumber: 'asc' }],
     });
 
-    const customerIds = [...new Set(targets.map((t) => t.customerId))];
-    const customers = await this.prisma.customer.findMany({
-      where: { id: { in: customerIds } },
-      select: {
-        id: true,
-        firstName: true,
-        middleName: true,
-        lastName: true,
-        phoneNumber: true,
-        idNumber: true,
-        email: true,
-        dateOfBirth: true,
-        gender: true,
-      },
-    });
-    const customerMap = new Map(customers.map((c) => [c.id, c]));
-
-    const dependantIds = targets
-      .map((t) => t.dependantId)
-      .filter((id): id is string => !!id);
-    const dependants = await this.prisma.dependant.findMany({
-      where: { id: { in: dependantIds } },
-    });
-    const dependantMap = new Map(dependants.map((d) => [d.id, d]));
-
-    const schemeNameByPolicyId = await this.resolveSchemeNamesByPolicy(
-      targets.map((t) => ({
-        policyId: t.policyId,
-        customerId: t.policy.customerId,
-        packageId: t.policy.packageId,
-      }))
-    );
-
-    const nameQ = filters.name?.trim().toLowerCase();
-    const idQ = filters.idNumber?.trim().toLowerCase();
-    const memberQ = filters.memberNumber?.trim().toLowerCase();
-    const phoneQ = filters.phone?.trim();
-    const productQ = filters.product?.trim().toLowerCase();
-    const schemeQ = filters.scheme?.trim().toLowerCase();
-
-    const enriched = targets
-      .map((t) => {
-        const customer = customerMap.get(t.customerId);
-        const dependant = t.dependantId ? dependantMap.get(t.dependantId) : null;
-        const personName = dependant
-          ? [dependant.firstName, dependant.middleName, dependant.lastName].filter(Boolean).join(' ')
-          : customer
-            ? [customer.firstName, customer.middleName, customer.lastName].filter(Boolean).join(' ')
-            : '';
-        const rawId = dependant?.idNumber ?? customer?.idNumber ?? '';
-        const idNumber = formatLctIdNumber(rawId);
-        const principalPhone = formatLctPhone(customer?.phoneNumber);
-        const relationship =
-          t.subjectType === LctSubjectType.PRINCIPAL
-            ? 'PRINCIPAL'
-            : dependant?.relationship === DependantRelationship.SPOUSE
-              ? 'SPOUSE'
-              : dependant?.relationship === DependantRelationship.CHILD
-                ? 'CHILD'
-                : (dependant?.relationship ?? 'DEPENDANT');
-        let phone = principalPhone;
-        if (relationship === 'SPOUSE') {
-          phone = formatLctPhone(dependant?.phoneNumber) || principalPhone;
-        } else if (relationship === 'CHILD') {
-          phone = principalPhone;
-        }
-
-        let exportEligible = true;
-        let missingFields: string[] = [];
-        if (t.subjectType === LctSubjectType.DEPENDANT && dependant) {
-          const kind = relationshipToEntityKind(dependant.relationship);
-          missingFields = kind ? getMissingRequiredFields(kind, dependant) : [];
-          exportEligible = isLctDependantExportEligible(dependant.relationship, dependant);
-        }
-
-        const pendingReasons = [...(t.pendingReasons ?? [])];
-        if (!exportEligible && !pendingReasons.includes(LCT_PENDING_REASONS.MISSING_INFO)) {
-          pendingReasons.push(LCT_PENDING_REASONS.MISSING_INFO);
-        }
-
-        return {
-          id: t.id,
-          policyId: t.policyId,
-          memberNumber: t.memberNumber,
-          subjectType: t.subjectType,
-          customerId: t.customerId,
-          dependantId: t.dependantId,
-          pendingAction: t.pendingAction,
-          pendingReasons,
-          pendingSince: t.pendingSince,
-          productName: t.policy.productName,
-          schemeName: schemeNameByPolicyId.get(t.policyId) ?? '',
-          staffNumber: t.policy.staffNumber,
-          personName,
-          idNumber,
-          phone,
-          relationship,
-          exportEligible,
-          missingFields,
-        };
-      })
-      .filter((row) => {
-        if (nameQ && !row.personName.toLowerCase().includes(nameQ)) return false;
-        if (idQ && !row.idNumber.toLowerCase().includes(idQ)) return false;
-        if (memberQ && !row.memberNumber.toLowerCase().includes(memberQ)) return false;
-        if (phoneQ && !row.phone.includes(phoneQ)) return false;
-        if (productQ && !row.productName.toLowerCase().includes(productQ)) return false;
-        if (schemeQ && !row.schemeName.toLowerCase().includes(schemeQ)) return false;
-        return true;
-      });
-
-    // Group by principal (customerId + policyId)
+    const enriched = await this.enrichPendingTargets(targets);
     const groups = new Map<
       string,
-      { principal: (typeof enriched)[0] | null; dependants: typeof enriched; policyId: string; customerId: string }
+      {
+        principal: (typeof enriched)[0] | null;
+        dependants: typeof enriched;
+        policyId: string;
+        customerId: string;
+      }
     >();
+
+    for (const key of pageKeys) {
+      groups.set(`${key.customerId}:${key.policyId}`, {
+        principal: null,
+        dependants: [],
+        policyId: key.policyId,
+        customerId: key.customerId,
+      });
+    }
 
     for (const row of enriched) {
       const key = `${row.customerId}:${row.policyId}`;
-      if (!groups.has(key)) {
-        groups.set(key, {
-          principal: null,
-          dependants: [],
-          policyId: row.policyId,
-          customerId: row.customerId,
-        });
-      }
-      const g = groups.get(key)!;
+      const g = groups.get(key);
+      if (!g) continue;
       if (row.subjectType === LctSubjectType.PRINCIPAL) {
         g.principal = row;
       } else {
@@ -228,33 +297,162 @@ export class LctExportService {
       g.dependants = sortLctPendingDependants(g.dependants);
     }
 
-    const openBatch = await this.prisma.lctExportBatch.findFirst({
-      where: { status: LctExportBatchStatus.EXPORTED },
-      orderBy: { exportedAt: 'desc' },
-    });
-
-    return {
-      groups: Array.from(groups.values()),
-      openBatch,
-    };
+    return pageKeys.map((k) => groups.get(`${k.customerId}:${k.policyId}`)!).filter(Boolean);
   }
 
-  async getErrors() {
-    return this.prisma.lctMemberSyncTarget.findMany({
-      where: {
-        AND: [{ errorCode: { not: null } }, { NOT: { errorCode: 'MISSING_SPOUSE_ID' } }],
-        customer: { isTestUser: false },
-      },
+  private async enrichPendingTargets(
+    targets: Array<{
+      id: string;
+      policyId: string;
+      memberNumber: string;
+      subjectType: LctSubjectType;
+      customerId: string;
+      dependantId: string | null;
+      pendingAction: LctPendingAction | null;
+      pendingReasons: string[];
+      pendingSince: Date | null;
+      policy: {
+        id: string;
+        productName: string;
+        staffNumber: string | null;
+        status: string;
+        policyNumber: string | null;
+        packageId: number;
+        customerId: string;
+      };
+    }>
+  ) {
+    const customerIds = [...new Set(targets.map((t) => t.customerId))];
+    const customers = customerIds.length
+      ? await this.prisma.customer.findMany({
+          where: { id: { in: customerIds } },
+          select: {
+            id: true,
+            firstName: true,
+            middleName: true,
+            lastName: true,
+            phoneNumber: true,
+            idNumber: true,
+            email: true,
+            dateOfBirth: true,
+            gender: true,
+          },
+        })
+      : [];
+    const customerMap = new Map(customers.map((c) => [c.id, c]));
+
+    const dependantIds = targets
+      .map((t) => t.dependantId)
+      .filter((id): id is string => !!id);
+    const dependants = dependantIds.length
+      ? await this.prisma.dependant.findMany({
+          where: { id: { in: dependantIds } },
+        })
+      : [];
+    const dependantMap = new Map(dependants.map((d) => [d.id, d]));
+
+    const schemeNameByPolicyId = await this.resolveSchemeNamesByPolicy(
+      targets.map((t) => ({
+        policyId: t.policyId,
+        customerId: t.policy.customerId,
+        packageId: t.policy.packageId,
+      }))
+    );
+
+    return targets.map((t) => {
+      const customer = customerMap.get(t.customerId);
+      const dependant = t.dependantId ? dependantMap.get(t.dependantId) : null;
+      const personName = dependant
+        ? [dependant.firstName, dependant.middleName, dependant.lastName].filter(Boolean).join(' ')
+        : customer
+          ? [customer.firstName, customer.middleName, customer.lastName].filter(Boolean).join(' ')
+          : '';
+      const rawId = dependant?.idNumber ?? customer?.idNumber ?? '';
+      const idNumber = formatLctIdNumber(rawId);
+      const principalPhone = formatLctPhone(customer?.phoneNumber);
+      const relationship =
+        t.subjectType === LctSubjectType.PRINCIPAL
+          ? 'PRINCIPAL'
+          : dependant?.relationship === DependantRelationship.SPOUSE
+            ? 'SPOUSE'
+            : dependant?.relationship === DependantRelationship.CHILD
+              ? 'CHILD'
+              : (dependant?.relationship ?? 'DEPENDANT');
+      let phone = principalPhone;
+      if (relationship === 'SPOUSE') {
+        phone = formatLctPhone(dependant?.phoneNumber) || principalPhone;
+      } else if (relationship === 'CHILD') {
+        phone = principalPhone;
+      }
+
+      let exportEligible = true;
+      let missingFields: string[] = [];
+      if (t.subjectType === LctSubjectType.DEPENDANT && dependant) {
+        const kind = relationshipToEntityKind(dependant.relationship);
+        missingFields = kind ? getMissingRequiredFields(kind, dependant) : [];
+        exportEligible = isLctDependantExportEligible(dependant.relationship, dependant);
+      }
+
+      const pendingReasons = [...(t.pendingReasons ?? [])];
+      if (!exportEligible && !pendingReasons.includes(LCT_PENDING_REASONS.MISSING_INFO)) {
+        pendingReasons.push(LCT_PENDING_REASONS.MISSING_INFO);
+      }
+
+      return {
+        id: t.id,
+        policyId: t.policyId,
+        memberNumber: t.memberNumber,
+        subjectType: t.subjectType,
+        customerId: t.customerId,
+        dependantId: t.dependantId,
+        pendingAction: t.pendingAction,
+        pendingReasons,
+        pendingSince: t.pendingSince,
+        productName: t.policy.productName,
+        schemeName: schemeNameByPolicyId.get(t.policyId) ?? '',
+        staffNumber: t.policy.staffNumber,
+        personName,
+        idNumber,
+        phone,
+        relationship,
+        exportEligible,
+        missingFields,
+      };
+    });
+  }
+
+  async getErrors(page?: number, pageSize?: number) {
+    const size = normalizePageSize(pageSize, LCT_ERRORS_PAGE_SIZE, 100);
+    let pageNum = normalizePage(page);
+    const where: Prisma.LctMemberSyncTargetWhereInput = {
+      AND: [{ errorCode: { not: null } }, { NOT: { errorCode: 'MISSING_SPOUSE_ID' } }],
+      customer: { isTestUser: false },
+    };
+    const total = await this.prisma.lctMemberSyncTarget.count({ where });
+    const meta = paginationMeta(total, pageNum, size);
+    pageNum = meta.page;
+    const items = await this.prisma.lctMemberSyncTarget.findMany({
+      where,
       include: {
         policy: { select: { productName: true, policyNumber: true, status: true } },
       },
       orderBy: { updatedAt: 'desc' },
+      skip: (pageNum - 1) * size,
+      take: size,
     });
+    return { items, pagination: meta };
   }
 
-  async listBatches() {
-    return this.prisma.lctExportBatch.findMany({
+  async listBatches(page?: number, pageSize?: number) {
+    const size = normalizePageSize(pageSize, LCT_HISTORY_PAGE_SIZE, 100);
+    let pageNum = normalizePage(page);
+    const total = await this.prisma.lctExportBatch.count();
+    const meta = paginationMeta(total, pageNum, size);
+    pageNum = meta.page;
+    const items = await this.prisma.lctExportBatch.findMany({
       orderBy: { exportedAt: 'desc' },
+      skip: (pageNum - 1) * size,
+      take: size,
       select: {
         id: true,
         status: true,
@@ -270,6 +468,7 @@ export class LctExportService {
         lastSendError: true,
       },
     });
+    return { items, pagination: meta };
   }
 
   async getBatch(batchId: string) {
