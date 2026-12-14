@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/nestjs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SupabaseService } from '../../services/supabase.service';
 import { SystemSettingsService } from './settings/system-settings.service';
+import { MessagingOutboxWakeService } from './messaging-outbox-wake.service';
 import { EnqueueMessageRequest } from './messaging.types';
 import { getNonProdMessagingTag } from './non-prod-messaging.util';
 import { ValidationException } from '../../exceptions/validation.exception';
@@ -21,6 +22,7 @@ export class MessagingService {
     private readonly prisma: PrismaService,
     private readonly systemSettings: SystemSettingsService,
     private readonly supabaseService: SupabaseService,
+    private readonly outboxWake: MessagingOutboxWakeService,
   ) {}
 
   /**
@@ -167,6 +169,10 @@ export class MessagingService {
     }
 
     this.logger.log(`Enqueued ${createdDeliveryIds.length} deliveries for templateKey=${req.templateKey}, correlationId=${correlationId}`);
+
+    if (createdDeliveryIds.length > 0) {
+      this.outboxWake.notifyWorkAvailable();
+    }
 
     return { createdDeliveryIds, correlationId };
   }
@@ -393,6 +399,8 @@ export class MessagingService {
     this.logger.log(
       `[${correlationId}] Created resend delivery ${newDelivery.id} for original ${original.id} (channel=${original.channel})`
     );
+
+    this.outboxWake.notifyWorkAvailable();
 
     return newDelivery.id;
   }

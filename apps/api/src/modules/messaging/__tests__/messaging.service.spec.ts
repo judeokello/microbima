@@ -26,6 +26,10 @@ describe('MessagingService.enqueue non-prod redirect', () => {
     getUserMessagingContacts: jest.fn(),
   };
 
+  const outboxWake = {
+    notifyWorkAvailable: jest.fn(),
+  };
+
   let service: MessagingService;
 
   beforeEach(() => {
@@ -45,6 +49,7 @@ describe('MessagingService.enqueue non-prod redirect', () => {
       prisma as never,
       systemSettings as never,
       supabaseService as never,
+      outboxWake as never,
     );
   });
 
@@ -73,6 +78,7 @@ describe('MessagingService.enqueue non-prod redirect', () => {
     });
 
     expect(result.createdDeliveryIds).toHaveLength(1);
+    expect(outboxWake.notifyWorkAvailable).toHaveBeenCalledTimes(1);
     expect(prisma.messagingDelivery.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
