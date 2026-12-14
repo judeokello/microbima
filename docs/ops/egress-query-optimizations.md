@@ -6,15 +6,84 @@ Track of Supabase Free-plan **egress** pressure investigations and fixes (Dec 20
 
 ---
 
+## Production verification backlog
+
+> **Do not close EO-001 / EO-002 until these are checked on production after Fly finish.**
+> Deployed to `master` (`37ad98d` / merge `aff5193`) but **not yet confirmed live** (deploy still rolling / no post-deploy `pg_stat_statements` delta yet as of 14 Dec 2026).
+
+| ID | Confirm when stable | How |
+| --- | --- | --- |
+| EO-001 | Settings cache still calm | Meta/keys call rate stays ~≤1/min idle; `systemSettingsCacheRefreshSeconds = 120` |
+| EO-002 | Outbox idle poll dropped | `messaging_deliveries` due-scan / EXISTS ~1/min idle (was ~12.7/min); test SMS shows `tickReason=wake` promptly |
+| EO-003 | Wake-miss visibility usable (shipped with EO-002) | Healthy traffic: sends show `tickReason=wake`, no Sentry `safetyNetWakeMiss` flood; if wake broken, warning appears when safety-net catches recent PENDING |
+
+Come back here before declaring egress wins or tuning the next fix based on “fixed” rates.
+
+---
+
 ## Index
 
 | ID | Symptom | Fix status |
 | --- | --- | --- |
-| [EO-001](#eo-001-system_settings-hot-path-storm) | Millions of `system_settings` / `_meta` reads | Deployed (cache + 120s refresh) |
-| [EO-002](#eo-002-messaging-outbox-5s-poll) | ~12.7 `messaging_deliveries` claim polls / min while idle | Wake-on-enqueue + 60s safety-net + EXISTS (local/ready to deploy) |
-| [EO-003](#eo-003-wake-miss-visibility) | Silent ~60s SMS/email lag if wake fails | Warn + Sentry when safety-net sees recent PENDING |
+| [EO-001](#eo-001-system_settings-hot-path-storm) | Millions of `system_settings` / `_meta` reads | Deployed — **prod verify pending** |
+| [EO-002](#eo-002-messaging-outbox-5s-poll) | ~12.7 `messaging_deliveries` claim polls / min while idle | Deployed — **prod verify pending** |
+| [EO-003](#eo-003-wake-miss-visibility) | Silent ~60s SMS/email lag if wake fails | Deployed with EO-002 — **prod verify pending** |
+| [EO-004](#eo-004-lct-member-sync-targets-full-table-reads-next) | Repeated near-full `lct_member_sync_targets` pulls | **In progress** — paginate `/admin/lct-exports` |
+| EO-005 (sketch) | Wide / unpaged `mpesa_payment_report_items` + recovery scans | After EO-004 |
+| EO-006 (sketch) | Slow `policy_payments` SELECTs; scheme N+1 chatty reads | Later |
 
-Later candidates (not yet fixed here): LCT exports, M-Pesa upload paths, `policy_payments` scans, N+1 list endpoints.
+---
+
+## EO-004: `lct_member_sync_targets` full-table reads (NEXT)
+
+### Challenge (from prod `pg_stat_statements`, pre-fix ranking)
+
+After settings + messaging poll, the next largest **row-volume / estimated egress** pattern was:
+
+| Query family | Lifetime signal (indicative) |
+| --- | --- |
+| Wide `SELECT` on `lct_member_sync_targets` | **~4453** calls × **~1558** rows/call ≈ **6.9M** rows; rough est. **~1.6 GB** result bytes |
+
+That beat the M-Pesa wide SELECTs on total estimated payload (M-Pesa was fewer calls but fatter per call — see EO-005 sketch below).
+
+### Why it is a problem
+
+1. Admin LCT export paths (`LctExportService.getPending` / `getErrors`) do **unbounded `findMany`** — no `take` / cursor — and include related `policy` columns.
+2. Each open of pending/errors UI (or refresh) can pull **near the whole pending/error set** over the Shared Pooler again.
+3. Burst days in the egress chart (hundreds of MB) fit **job/UI bulk reads** better than steady Excel scraping.
+
+### Fix direction (implementing)
+
+| Tab | Page unit | Page size |
+| --- | --- | --- |
+| Pending | Principal groups (`customerId` + `policyId`); dependants included under principal | **10** |
+| History | Export batches | **30** |
+| Errors | Error target rows | **30** |
+
+- Unfiltered pending: SQL `GROUP BY` principal keys + `LIMIT/OFFSET`, then hydrate **only that page’s** targets.
+- Search: global across pending; match on any household member still returns the **whole group**; then paginate matching groups.
+- History / Errors: Prisma `skip`/`take` + `count`.
+- Call sites: `lct-export.service.ts`, `lct-exports.controller.ts`, admin `lct-exports/page.tsx`.
+
+### Verify later
+
+Compare `pg_stat_statements` rows/calls for `lct_member_sync_targets` before vs after; LCT admin pending/errors/history still usable; search still finds off-page principals.
+
+### Rollback note
+
+Revert pagination API/UI to prior unbounded `findMany` only if admin export becomes unusable — prefer fixing page bugs over restoring full-table loads.
+
+---
+
+## EO-005 sketch (after EO-004): M-Pesa report item bulk reads
+
+| Signal | Detail |
+| --- | --- |
+| Wide SELECT | **258** × **~7684** rows; **149** × **~11521** rows — est. **~0.7–1.4 GB** class |
+| Hot paths | Recovery `getCustomersWithoutPoliciesWithPayments` (full table-ish `findMany`); statement upload match; upload details loading `messageBlob`; remap lists without `LIMIT` |
+| Direction | Paginate recovery; stop loading all policies with `paymentAcNumber`; omit `messageBlob` from list selects; LIMIT account remap queries |
+
+`policy_payments` slow SELECTs and scheme N+1 (~1.9M calls) remain later.
 
 ---
 

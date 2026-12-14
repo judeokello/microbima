@@ -3689,6 +3689,13 @@ async function lctFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   return response.json()
 }
 
+export interface LctPagination {
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+}
+
 export async function getLctPending(filters?: {
   name?: string
   idNumber?: string
@@ -3696,9 +3703,15 @@ export async function getLctPending(filters?: {
   phone?: string
   product?: string
   scheme?: string
+  page?: number
+  pageSize?: number
 }): Promise<{
   status: number
-  data: { groups: LctPendingGroup[]; openBatch: LctOpenBatch | null }
+  data: {
+    groups: LctPendingGroup[]
+    openBatch: LctOpenBatch | null
+    pagination: LctPagination
+  }
 }> {
   const params = new URLSearchParams()
   if (filters?.name) params.set('name', filters.name)
@@ -3707,6 +3720,8 @@ export async function getLctPending(filters?: {
   if (filters?.phone) params.set('phone', filters.phone)
   if (filters?.product) params.set('product', filters.product)
   if (filters?.scheme) params.set('scheme', filters.scheme)
+  if (filters?.page != null) params.set('page', String(filters.page))
+  if (filters?.pageSize != null) params.set('pageSize', String(filters.pageSize))
   const q = params.toString()
   return lctFetch(`/internal/lct-exports/pending${q ? `?${q}` : ''}`)
 }
@@ -3761,12 +3776,32 @@ export async function getCareOpsMissingQueue(params?: {
   return response.json()
 }
 
-export async function getLctErrors(): Promise<{ status: number; data: unknown[] }> {
-  return lctFetch('/internal/lct-exports/errors')
+export async function getLctErrors(params?: {
+  page?: number
+  pageSize?: number
+}): Promise<{
+  status: number
+  data: { items: unknown[]; pagination: LctPagination }
+}> {
+  const search = new URLSearchParams()
+  if (params?.page != null) search.set('page', String(params.page))
+  if (params?.pageSize != null) search.set('pageSize', String(params.pageSize))
+  const q = search.toString()
+  return lctFetch(`/internal/lct-exports/errors${q ? `?${q}` : ''}`)
 }
 
-export async function getLctBatches(): Promise<{ status: number; data: LctOpenBatch[] }> {
-  return lctFetch('/internal/lct-exports/batches')
+export async function getLctBatches(params?: {
+  page?: number
+  pageSize?: number
+}): Promise<{
+  status: number
+  data: { items: LctOpenBatch[]; pagination: LctPagination }
+}> {
+  const search = new URLSearchParams()
+  if (params?.page != null) search.set('page', String(params.page))
+  if (params?.pageSize != null) search.set('pageSize', String(params.pageSize))
+  const q = search.toString()
+  return lctFetch(`/internal/lct-exports/batches${q ? `?${q}` : ''}`)
 }
 
 export async function getLctBatch(id: string): Promise<{ status: number; data: Record<string, unknown> }> {
