@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { getMessagingDelivery, resendMessagingDelivery } from '@/lib/api'
+import { PageHeader } from '@/components/app-page-header'
 
 interface DeliveryDetail {
   id: string
@@ -133,17 +134,17 @@ export function MessageDetail({ deliveryId, basePath }: MessageDetailProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" asChild>
-          <Link href={backHref} aria-label={backLabel}>
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Message Delivery</h1>
-          <p className="text-sm text-gray-600">ID: {deliveryId}</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Message Delivery"
+        description={`ID: ${deliveryId}`}
+        actions={
+          <Button variant="ghost" size="icon" asChild>
+            <Link href={backHref} aria-label={backLabel}>
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+          </Button>
+        }
+      />
 
       {error ? <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
 

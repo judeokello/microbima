@@ -8,6 +8,7 @@ import { getCustomerPolicyDetail, CustomerPolicyDetail } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import * as Sentry from '@sentry/nextjs';
 import PolicyDetailView from '@/app/(main)/customer/[customerId]/_components/policy-detail-view';
+import { PageHeader } from '@/components/app-page-header';
 
 export default function DashboardCustomerPolicyDetailPage() {
   const params = useParams();
@@ -89,10 +90,10 @@ export default function DashboardCustomerPolicyDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900">Product details</h1>
-        <p className="mt-2 text-gray-600">Policy and enrollment information</p>
-      </div>
+      <PageHeader
+        title="Product details"
+        description="Policy and enrollment information"
+      />
       <PolicyDetailView
         data={data}
         backUrl={`/dashboard/customer/${customerId}`}

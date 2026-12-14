@@ -84,6 +84,18 @@ export class InternalMessagingController {
       const n = Number(body.messagingContentRetentionMonths);
       if (!Number.isFinite(n) || n < 0) validationErrors['messagingContentRetentionMonths'] = 'Must be 0 (never) or a positive number of months';
     }
+    if (body.sessionIdleTimeoutMinutes !== undefined) {
+      const n = Number(body.sessionIdleTimeoutMinutes);
+      if (!Number.isFinite(n) || n < 1) {
+        validationErrors['sessionIdleTimeoutMinutes'] = 'Must be a positive number of minutes';
+      }
+    }
+    if (body.sessionIdleWarningMinutes !== undefined) {
+      const n = Number(body.sessionIdleWarningMinutes);
+      if (!Number.isFinite(n) || n < 1) {
+        validationErrors['sessionIdleWarningMinutes'] = 'Must be a positive number of minutes';
+      }
+    }
 
     if (Object.keys(validationErrors).length > 0) {
       throw ValidationException.withMultipleErrors(validationErrors, ErrorCodes.VALIDATION_ERROR);

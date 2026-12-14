@@ -23,10 +23,30 @@ export interface BrandAmbassador {
   isStaff: boolean
   createdAt: string
   updatedAt?: string
+  lastSignInAt?: string | null
+  isOnline?: boolean
+  customersRegistered?: number
   partner?: {
     id: number
     partnerName: string
     isActive: boolean
+  }
+}
+
+export interface BrandAmbassadorLoginHistoryItem {
+  id: string
+  action: string
+  createdAt: string
+  ipAddress?: string | null
+}
+
+export interface BrandAmbassadorLoginHistoryResponse {
+  items: BrandAmbassadorLoginHistoryItem[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+    totalPages: number
   }
 }
 
@@ -124,35 +144,101 @@ export async function createBrandAmbassador(data: CreateBARequest): Promise<Crea
 }
 
 export async function getBrandAmbassadors(): Promise<BrandAmbassador[]> {
-  try {
-    const token = await getSupabaseToken()
+  const token = await getSupabaseToken()
 
-    const response = await fetch(
-      `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/partner-management/brand-ambassadors?limit=100`,
-      {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'x-correlation-id': `ba-list-${Date.now()}`
-        }
-      }
-    )
+  const response = await fetch(
+    `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/partner-management/brand-ambassadors?limit=100`,
+    {
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'x-correlation-id': `ba-list-${Date.now()}`,
+      },
+    },
+  )
 
-    if (!response.ok) {
-      try {
-        const errorData = await response.json();
-        const errorMessage = errorData.error?.details?.message ?? errorData.error?.message ?? `Failed to fetch brand ambassadors: ${response.statusText}`;
-        throw new Error(errorMessage);
-      } catch {
-        throw new Error(`Failed to fetch brand ambassadors: ${response.statusText}`);
-      }
+  if (!response.ok) {
+    let errorMessage = `Failed to fetch brand ambassadors: ${response.statusText}`
+    try {
+      const errorData = await response.json()
+      errorMessage =
+        errorData.error?.details?.message ??
+        errorData.error?.message ??
+        errorMessage
+    } catch {
+      // keep statusText fallback when body is not JSON
     }
-    const data = await response.json();
-    return data.brandAmbassadors ?? [];
-  } catch (error) {
-    console.error('Error fetching brand ambassadors:', error)
-    // Return empty array on error to prevent UI breaking
-    return []
+    throw new Error(errorMessage)
   }
+
+  const data = await response.json()
+  return data.brandAmbassadors ?? []
+}
+
+export interface SessionIdleConfig {
+  idleTimeoutMinutes: number
+  warningMinutes: number
+}
+
+export async function getSessionIdleConfig(): Promise<SessionIdleConfig> {
+  const token = await getSupabaseToken()
+  const response = await fetch(
+    `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/session-config`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'x-correlation-id': `session-config-${Date.now()}`,
+      },
+    },
+  )
+
+  if (!response.ok) {
+    return { idleTimeoutMinutes: 20, warningMinutes: 10 }
+  }
+
+  const body = (await response.json()) as {
+    data?: { idleTimeoutMinutes?: number; warningMinutes?: number }
+  }
+
+  return {
+    idleTimeoutMinutes: Math.max(1, body.data?.idleTimeoutMinutes ?? 20),
+    warningMinutes: Math.max(1, body.data?.warningMinutes ?? 10),
+  }
+}
+
+export async function getBrandAmbassadorLoginHistory(
+  baId: string,
+  page: number = 1,
+  limit: number = 20,
+): Promise<BrandAmbassadorLoginHistoryResponse> {
+  const token = await getSupabaseToken()
+
+  const response = await fetch(
+    `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/partner-management/brand-ambassadors/${baId}/login-history?page=${page}&limit=${limit}`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'x-correlation-id': `ba-login-history-${Date.now()}`,
+      },
+    },
+  )
+
+  if (!response.ok) {
+    try {
+      const errorData = await response.json()
+      const errorMessage =
+        errorData.error?.details?.message ??
+        errorData.error?.message ??
+        `Failed to fetch login history: ${response.statusText}`
+      throw new Error(errorMessage)
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('Failed to fetch')) {
+        throw err
+      }
+      throw new Error(`Failed to fetch login history: ${response.statusText}`)
+    }
+  }
+
+  return (await response.json()) as BrandAmbassadorLoginHistoryResponse
 }
 
 export async function getPartners(): Promise<Partner[]> {

@@ -65,5 +65,14 @@ export interface MessagingSettingsSnapshot {
   campaignEmailDelaySeconds: number;
   /** Duplicate name+body+audience Send guard window (minutes). */
   campaignIdempotencyWindowMinutes: number;
+  /**
+   * Portal idle timeout (minutes). After this much inactivity the client ends the session.
+   * Used because Supabase Auth inactivity_timeout is Pro-only.
+   */
+  sessionIdleTimeoutMinutes: number;
+  /**
+   * Minutes remaining before idle expiry when the countdown warning modal appears.
+   */
+  sessionIdleWarningMinutes: number;
 }
 

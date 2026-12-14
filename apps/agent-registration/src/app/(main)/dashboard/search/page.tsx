@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Search, X, Check, Loader2 } from 'lucide-react';
 import { searchCustomers, CustomerSearchResult, CustomerSearchPagination } from '@/lib/api';
 import { ViewIdNumber, ViewPhoneNumber } from '@/components/view-id-number/view-id-number';
+import { PageHeader } from '@/components/app-page-header';
 
 export default function CustomerSearchPage() {
   const router = useRouter();
@@ -79,12 +80,10 @@ export default function CustomerSearchPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900">Customer Search</h1>
-        <p className="text-gray-600 mt-2">
-          Search for customers by name, ID number, phone number, email address, or member number
-        </p>
-      </div>
+      <PageHeader
+        title="Customer Search"
+        description="Search for customers by name, ID number, phone number, email address, or member number"
+      />
 
       {/* Search Form */}
       <Card>

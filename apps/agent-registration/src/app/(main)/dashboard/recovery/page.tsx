@@ -44,6 +44,7 @@ import { formatDate } from '@/lib/utils';
 import { ViewIdNumber } from '@/components/view-id-number/view-id-number';
 import { Loader2, RefreshCw, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { PageHeader } from '@/components/app-page-header';
 
 export default function RecoveryPage() {
   const [customersWithPayments, setCustomersWithPayments] = useState<RecoveryCustomer[]>([]);
@@ -278,12 +279,10 @@ export default function RecoveryPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Policy Recovery</h1>
-        <p className="text-muted-foreground mt-1">
-          Customers with no policy: with M-Pesa payments (create and activate) or with no payments (create policy only; activation on first payment).
-        </p>
-      </div>
+      <PageHeader
+        title="Policy Recovery"
+        description="Customers with no policy: with M-Pesa payments (create and activate) or with no payments (create policy only; activation on first payment)."
+      />
 
       <div className="flex justify-between items-center">
         <Button variant="outline" onClick={loadCustomers} disabled={loading}>

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { MessagingSettingsSnapshot } from '../messaging.types';
 import { Prisma } from '@prisma/client';
@@ -14,7 +14,7 @@ const DEFAULT_SETTINGS: MessagingSettingsSnapshot = {
   workerPollIntervalSeconds: 5,
   workerBatchSize: 50,
   workerMaxConcurrency: 10,
-  systemSettingsCacheRefreshSeconds: 30,
+  systemSettingsCacheRefreshSeconds: 120,
   messagingAttachmentRetentionMonths: 3,
   messagingContentRetentionMonths: 84,
   defaultSystemCurrency: 'Kes',
@@ -24,10 +24,12 @@ const DEFAULT_SETTINGS: MessagingSettingsSnapshot = {
   campaignSmsDelaySeconds: 120,
   campaignEmailDelaySeconds: 180,
   campaignIdempotencyWindowMinutes: 10,
+  sessionIdleTimeoutMinutes: 20,
+  sessionIdleWarningMinutes: 10,
 };
 
 @Injectable()
-export class SystemSettingsService {
+export class SystemSettingsService implements OnModuleInit {
   private readonly logger = new Logger(SystemSettingsService.name);
 
   constructor(private readonly prisma: PrismaService) {}
@@ -35,33 +37,66 @@ export class SystemSettingsService {
   /**
    * Returns a snapshot of messaging settings.
    *
-   * NOTE: Implemented in T007/T045 with DB-backed cache + meta.updatedAt refresh.
+   * Hot path: in-memory cache for systemSettingsCacheRefreshSeconds, then a
+   * read-only meta.updatedAt check. Full settings reload only when meta changes.
+   * Seeding runs at module init (and as a rare fallback), never on every read.
    */
   private cache: MessagingSettingsSnapshot | null = null;
   private lastMetaUpdatedAt: Date | null = null;
   private lastMetaCheckAtMs = 0;
+  private seedPromise: Promise<void> | null = null;
+
+  async onModuleInit() {
+    try {
+      await this.ensureSeedDefaults();
+    } catch (error) {
+      this.logger.warn(
+        `Settings seed on init failed (will retry on demand): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      this.seedPromise = null;
+    }
+  }
 
   async getSnapshot(): Promise<MessagingSettingsSnapshot> {
-    await this.ensureSeedDefaults();
-
     const now = Date.now();
-    const refreshSeconds = this.cache?.systemSettingsCacheRefreshSeconds ?? DEFAULT_SETTINGS.systemSettingsCacheRefreshSeconds;
+    const refreshSeconds =
+      this.cache?.systemSettingsCacheRefreshSeconds ??
+      DEFAULT_SETTINGS.systemSettingsCacheRefreshSeconds;
     const refreshIntervalMs = Math.max(1, refreshSeconds) * 1000;
 
     if (this.cache && now - this.lastMetaCheckAtMs < refreshIntervalMs) {
       return this.cache;
     }
 
-    const meta = await this.prisma.systemSettingsMeta.upsert({
+    let meta = await this.prisma.systemSettingsMeta.findUnique({
       where: { id: 1 },
-      create: { id: 1 },
-      update: {},
       select: { updatedAt: true },
     });
 
+    if (!meta) {
+      await this.ensureSeedDefaults();
+      meta = await this.prisma.systemSettingsMeta.findUnique({
+        where: { id: 1 },
+        select: { updatedAt: true },
+      });
+      if (!meta) {
+        this.logger.error('system_settings_meta row missing after seed; using defaults');
+        this.lastMetaCheckAtMs = now;
+        this.cache = { ...DEFAULT_SETTINGS };
+        this.lastMetaUpdatedAt = null;
+        return this.cache;
+      }
+    }
+
     this.lastMetaCheckAtMs = now;
 
-    if (this.cache && this.lastMetaUpdatedAt && meta.updatedAt.getTime() === this.lastMetaUpdatedAt.getTime()) {
+    if (
+      this.cache &&
+      this.lastMetaUpdatedAt &&
+      meta.updatedAt.getTime() === this.lastMetaUpdatedAt.getTime()
+    ) {
       return this.cache;
     }
 
@@ -114,6 +149,14 @@ export class SystemSettingsService {
       next.campaignIdempotencyWindowMinutes,
       DEFAULT_SETTINGS.campaignIdempotencyWindowMinutes,
     );
+    next.sessionIdleTimeoutMinutes = this.coerceInt(
+      next.sessionIdleTimeoutMinutes,
+      DEFAULT_SETTINGS.sessionIdleTimeoutMinutes,
+    );
+    next.sessionIdleWarningMinutes = this.coerceInt(
+      next.sessionIdleWarningMinutes,
+      DEFAULT_SETTINGS.sessionIdleWarningMinutes,
+    );
 
     this.cache = next;
     this.lastMetaUpdatedAt = meta.updatedAt;
@@ -134,11 +177,10 @@ export class SystemSettingsService {
           update: { value: value as Prisma.InputJsonValue, updatedBy: updatedBy ?? null },
         });
       }
-      // Touch meta marker so other instances refresh within SLA.
-      await tx.systemSettingsMeta.upsert({
+      // Touch meta marker so other instances refresh within the cache interval.
+      await tx.systemSettingsMeta.update({
         where: { id: 1 },
-        create: { id: 1 },
-        update: {},
+        data: { updatedAt: new Date() },
       });
     });
 
@@ -154,12 +196,26 @@ export class SystemSettingsService {
   }
 
   private async ensureSeedDefaults() {
-    // Ensure meta exists
-    await this.prisma.systemSettingsMeta.upsert({
+    if (!this.seedPromise) {
+      this.seedPromise = this.seedDefaultsOnce().catch((error) => {
+        this.seedPromise = null;
+        throw error;
+      });
+    }
+    return this.seedPromise;
+  }
+
+  private async seedDefaultsOnce() {
+    // Ensure meta exists without bumping updatedAt on every call.
+    const meta = await this.prisma.systemSettingsMeta.findUnique({
       where: { id: 1 },
-      create: { id: 1 },
-      update: {},
+      select: { id: true },
     });
+    if (!meta) {
+      await this.prisma.systemSettingsMeta.create({
+        data: { id: 1 },
+      });
+    }
 
     // Seed missing settings keys (idempotent)
     const existing = await this.prisma.systemSetting.findMany({
@@ -180,7 +236,7 @@ export class SystemSettingsService {
       // Touch meta so other instances see seeded defaults.
       await this.prisma.systemSettingsMeta.update({
         where: { id: 1 },
-        data: {},
+        data: { updatedAt: new Date() },
       });
     }
   }
@@ -255,6 +311,18 @@ export class SystemSettingsService {
           DEFAULT_SETTINGS.campaignIdempotencyWindowMinutes,
         );
         return;
+      case 'sessionIdleTimeoutMinutes':
+        target.sessionIdleTimeoutMinutes = this.coerceInt(
+          val,
+          DEFAULT_SETTINGS.sessionIdleTimeoutMinutes,
+        );
+        return;
+      case 'sessionIdleWarningMinutes':
+        target.sessionIdleWarningMinutes = this.coerceInt(
+          val,
+          DEFAULT_SETTINGS.sessionIdleWarningMinutes,
+        );
+        return;
     }
   }
 
@@ -265,4 +333,3 @@ export class SystemSettingsService {
     return fallback;
   }
 }
-

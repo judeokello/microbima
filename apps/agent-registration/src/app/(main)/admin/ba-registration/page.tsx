@@ -6,14 +6,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2 } from 'lucide-react'
-import { createBrandAmbassador, getPartners, ROLES, Partner } from '@/lib/api'
+import { createBrandAmbassador, getPartners, ROLES } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import { useIsBootstrap } from '@/hooks/useIsBootstrap'
 import { formatPhoneNumber, getPhoneValidationError } from '@/lib/phone-validation'
+import { PageHeader } from '@/components/app-page-header'
 
 export default function BARegistrationPage() {
   const router = useRouter()
@@ -32,11 +32,9 @@ export default function BARegistrationPage() {
     lastName: '',
     phone: '',
     partnerId: '',
-    perRegistrationRateShillings: '',
     roles: [ROLES.BRAND_AMBASSADOR] as string[],
   })
 
-  const [partners, setPartners] = useState<Partner[]>([])
   const [loadingPartners, setLoadingPartners] = useState(true)
   const [phoneError, setPhoneError] = useState<string | null>(null)
 
@@ -45,7 +43,12 @@ export default function BARegistrationPage() {
       try {
         setLoadingPartners(true)
         const partnersData = await getPartners()
-        setPartners(partnersData)
+        const firstActive = partnersData.find((p) => p.isActive) ?? partnersData[0]
+        if (firstActive) {
+          setFormData((prev) => ({ ...prev, partnerId: firstActive.id.toString() }))
+        } else {
+          setError('No partners available. Please add a partner before registering agents.')
+        }
       } catch (err) {
         console.error('Failed to load partners:', err)
         setError('Failed to load partners. Please refresh the page.')
@@ -97,8 +100,6 @@ export default function BARegistrationPage() {
         throw new Error('Please select at least one role')
       }
 
-      const rateShillings = parseFloat(formData.perRegistrationRateShillings) || 0
-
       const result = await createBrandAmbassador({
         email: formData.email,
         password: formData.password,
@@ -106,7 +107,7 @@ export default function BARegistrationPage() {
         lastName: formData.lastName,
         phone: formData.phone,
         partnerId: parseInt(formData.partnerId, 10),
-        perRegistrationRateShillings: rateShillings,
+        perRegistrationRateShillings: 0,
         roles,
         isStaff,
       })
@@ -165,11 +166,15 @@ export default function BARegistrationPage() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div className="mx-auto max-w-2xl">
+      <PageHeader
+        title="Register Agent"
+        description="Create a new agent account."
+      />
       <Card>
         <CardHeader>
           <CardTitle>Register Agent</CardTitle>
-          <CardDescription>Create a new agent account with partner assignment.</CardDescription>
+          <CardDescription>Create a new agent account.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6">
@@ -241,63 +246,21 @@ export default function BARegistrationPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone Number *</Label>
-                <Input
-                  id="phone"
-                  value={formData.phone}
-                  onChange={(e) => {
-                    const formatted = formatPhoneNumber(e.target.value)
-                    handleInputChange('phone', formatted)
-                    setPhoneError(getPhoneValidationError(formatted))
-                  }}
-                  placeholder="01XXXXXXXX or 07XXXXXXXX"
-                  maxLength={10}
-                />
-                {phoneError && <p className="text-sm text-destructive">{phoneError}</p>}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="partnerId">Partner *</Label>
-                <Select
-                  value={formData.partnerId}
-                  onValueChange={(value) => handleInputChange('partnerId', value)}
-                  disabled={loadingPartners}
-                >
-                  <SelectTrigger>
-                    <SelectValue
-                      placeholder={loadingPartners ? 'Loading partners...' : 'Select a partner'}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {partners
-                      .filter((p) => p.isActive)
-                      .map((partner) => (
-                        <SelectItem key={partner.id} value={partner.id.toString()}>
-                          {partner.partnerName}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
             <div className="space-y-2">
-              <Label htmlFor="perRegistrationRateShillings">Per Registration Rate (KSh)</Label>
+              <Label htmlFor="phone">Phone Number *</Label>
               <Input
-                id="perRegistrationRateShillings"
-                type="number"
-                value={formData.perRegistrationRateShillings}
-                onChange={(e) =>
-                  handleInputChange('perRegistrationRateShillings', e.target.value)
-                }
-                placeholder="200"
-                min="0"
+                id="phone"
+                value={formData.phone}
+                onChange={(e) => {
+                  const formatted = formatPhoneNumber(e.target.value)
+                  handleInputChange('phone', formatted)
+                  setPhoneError(getPhoneValidationError(formatted))
+                }}
+                placeholder="01XXXXXXXX or 07XXXXXXXX"
+                maxLength={10}
+                disabled={loadingPartners}
               />
-              <p className="text-sm text-muted-foreground">
-                Rate in Kenyan Shillings per successful registration
-              </p>
+              {phoneError && <p className="text-sm text-destructive">{phoneError}</p>}
             </div>
 
             <div className="flex items-center space-x-2 rounded-md border p-3">
@@ -403,7 +366,7 @@ export default function BARegistrationPage() {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={loading}>
+              <Button type="submit" disabled={loading || loadingPartners || !formData.partnerId}>
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Create Agent
               </Button>

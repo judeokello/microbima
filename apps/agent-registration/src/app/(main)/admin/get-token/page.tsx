@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Copy, Check } from 'lucide-react'
+import { PageHeader } from '@/components/app-page-header'
 
 export default function GetTokenPage() {
   const [token, setToken] = useState<string | null>(null)
@@ -37,7 +38,11 @@ export default function GetTokenPage() {
   }
 
   return (
-    <div className="container mx-auto py-8 max-w-2xl">
+    <div className="mx-auto max-w-2xl">
+      <PageHeader
+        title="Get Supabase Token"
+        description="Copy this token to use in API requests (e.g., curl, Postman)"
+      />
       <Card>
         <CardHeader>
           <CardTitle>Get Supabase Token</CardTitle>

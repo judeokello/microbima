@@ -45,6 +45,7 @@ import { ProductManagementController } from './controllers/internal/product-mana
 import { PolicyController } from './controllers/internal/policy.controller';
 import { UnderwriterController } from './controllers/internal/underwriter.controller';
 import { UserController } from './controllers/internal/user.controller';
+import { SessionConfigController } from './controllers/internal/session-config.controller';
 import { MpesaPaymentsController } from './controllers/internal/mpesa-payments.controller';
 import { MpesaIpnController } from './controllers/public/mpesa-ipn.controller';
 import { MpesaStkPushController } from './controllers/internal/mpesa-stk-push.controller';
@@ -93,7 +94,7 @@ import { IdNumberRevealService } from './services/id-number-reveal.service';
     CustomerPortalModule,
     RequisitionsModule,
   ],
-  controllers: [AppController, CustomerController, InternalCustomerController, InternalPartnerManagementController, PublicPartnerManagementController, SupabaseTestController, ConnectionMonitorController, SosController, AgentRegistrationController, BootstrapController, ProductManagementController, PolicyController, PolicyLifecycleController, PolicyLifecycleOpsController, UnderwriterController, UserController, MpesaPaymentsController, MpesaIpnController, MpesaStkPushController, MpesaStkPushPublicController, RecoveryController, TestCustomersController, InternalLctExportsController, HealthcareProvidersController],
+  controllers: [AppController, CustomerController, InternalCustomerController, InternalPartnerManagementController, PublicPartnerManagementController, SupabaseTestController, ConnectionMonitorController, SosController, AgentRegistrationController, BootstrapController, ProductManagementController, PolicyController, PolicyLifecycleController, PolicyLifecycleOpsController, UnderwriterController, UserController, SessionConfigController, MpesaPaymentsController, MpesaIpnController, MpesaStkPushController, MpesaStkPushPublicController, RecoveryController, TestCustomersController, InternalLctExportsController, HealthcareProvidersController],
   providers: [AppService, ExternalIntegrationsService, CustomerService, PartnerManagementService, SupabaseService, SosService, AgentRegistrationService, MissingRequirementService, ProductManagementService, PackagePricingService, PolicyService, AdditionalPolicyService, PolicyLifecycleService, PolicyLifecycleJobService, WaitingPeriodCompletionService, EntityStatusChangeService, UnderwriterService, MpesaPaymentsService, PaymentAccountNumberService, SchemeContactService, PostpaidSchemePaymentService, MpesaIpnService, MpesaStkPushService, MpesaDarajaApiService, MpesaErrorMapperService, TestCustomersService, BootstrapUserService, IpWhitelistGuard, RootOnlyGuard, BAAuthorizationGuard, PaymentStatusGateway, PremiumStatementService, LctSyncService, LctExportService, LctStorageService, HealthcareProviderService, IdNumberRevealService],
   exports: [PrismaModule], // Export PrismaModule so middleware can access PrismaService
 })

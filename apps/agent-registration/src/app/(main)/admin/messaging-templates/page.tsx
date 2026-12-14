@@ -19,6 +19,7 @@ import {
   type MessagingTemplateRow,
 } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
+import { PageHeader } from '@/components/app-page-header'
 import Link from 'next/link'
 import { PlaceholderPillsPanel } from '@/components/messaging/placeholder-pills-panel'
 import {
@@ -139,7 +140,7 @@ export default function MessagingTemplatesPage() {
   if (!isAdmin) {
     return (
       <div className="space-y-3">
-        <h1 className="text-2xl font-bold">Templates unavailable</h1>
+        <PageHeader title="Templates unavailable" />
         <p className="text-sm text-gray-600">Admin only. Customer care can view campaign history.</p>
         <Button asChild variant="outline">
           <Link href="/admin/campaigns">Campaign history</Link>
@@ -150,13 +151,10 @@ export default function MessagingTemplatesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Messaging templates</h1>
-        <p className="text-sm text-gray-600">
-          Edit live system templates. Admin campaign shells are excluded — use Campaigns to compose
-          sends. No Send action here.
-        </p>
-      </div>
+      <PageHeader
+        title="Messaging templates"
+        description="Edit live system templates. Admin campaign shells are excluded — use Campaigns to compose sends. No Send action here."
+      />
 
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
 

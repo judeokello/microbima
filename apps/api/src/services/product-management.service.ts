@@ -1196,16 +1196,29 @@ export class ProductManagementService {
    * @param correlationId - Correlation ID for tracing
    * @returns Paginated list of schemes with package/underwriter context
    */
-  async getAllSchemesWithCounts(page: number, pageSize: number, correlationId: string) {
-    this.logger.log(`[${correlationId}] Getting all schemes with counts (page=${page}, pageSize=${pageSize})`);
+  async getAllSchemesWithCounts(
+    page: number,
+    pageSize: number,
+    correlationId: string,
+    filters: {
+      schemeName?: string;
+      underwriterId?: number;
+      packageId?: number;
+    } = {},
+  ) {
+    this.logger.log(
+      `[${correlationId}] Getting all schemes with counts (page=${page}, pageSize=${pageSize}, schemeName=${filters.schemeName ?? ''}, underwriterId=${filters.underwriterId ?? ''}, packageId=${filters.packageId ?? ''})`,
+    );
 
     try {
       const validatedPage = Math.max(1, page);
       const validatedPageSize = Math.min(100, Math.max(1, pageSize));
       const skip = (validatedPage - 1) * validatedPageSize;
+      const where = this.buildSchemeListWhere(filters);
 
       const [packageSchemes, totalCount] = await Promise.all([
         this.prismaService.packageScheme.findMany({
+          where,
           skip,
           take: validatedPageSize,
           include: {
@@ -1243,7 +1256,7 @@ export class ProductManagementService {
             },
           },
         }),
-        this.prismaService.packageScheme.count(),
+        this.prismaService.packageScheme.count({ where }),
       ]);
 
       const totalPages = Math.ceil(totalCount / validatedPageSize);
@@ -1574,10 +1587,13 @@ export class ProductManagementService {
   async getSchemeCustomers(
     schemeId: number,
     page: number = 1,
-    pageSize: number = 20,
-    correlationId: string
+    pageSize: number = 10,
+    correlationId: string,
+    name?: string,
   ) {
-    this.logger.log(`[${correlationId}] Getting customers for scheme ${schemeId}, page ${page}, pageSize ${pageSize}`);
+    this.logger.log(
+      `[${correlationId}] Getting customers for scheme ${schemeId}, page ${page}, pageSize ${pageSize}, name=${name ?? ''}`,
+    );
 
     try {
       // Verify scheme exists
@@ -1620,14 +1636,18 @@ export class ProductManagementService {
         };
       }
 
-      // Get customers through package_scheme_customers
+      const nameWhere = this.buildCustomerNameSearchWhere(name);
+      const customerWhere = {
+        packageSchemeId: {
+          in: packageSchemeIds,
+        },
+        ...(nameWhere ? { customer: nameWhere } : {}),
+      };
+
+      // Get customers through package_scheme_customers (one page at a time)
       const [packageSchemeCustomers, totalCount] = await Promise.all([
         this.prismaService.packageSchemeCustomer.findMany({
-          where: {
-            packageSchemeId: {
-              in: packageSchemeIds,
-            },
-          },
+          where: customerWhere,
           include: {
             packageScheme: {
               select: {
@@ -1668,11 +1688,7 @@ export class ProductManagementService {
           take: validatedPageSize,
         }),
         this.prismaService.packageSchemeCustomer.count({
-          where: {
-            packageSchemeId: {
-              in: packageSchemeIds,
-            },
-          },
+          where: customerWhere,
         }),
       ]);
 
@@ -2222,6 +2238,47 @@ export class ProductManagementService {
 
       throw error;
     }
+  }
+
+  private buildSchemeListWhere(filters: {
+    schemeName?: string;
+    underwriterId?: number;
+    packageId?: number;
+  }): Prisma.PackageSchemeWhereInput {
+    const where: Prisma.PackageSchemeWhereInput = {};
+    const schemeName = filters.schemeName?.trim();
+    if (schemeName) {
+      where.scheme = {
+        schemeName: { contains: schemeName, mode: 'insensitive' },
+      };
+    }
+    if (filters.packageId != null) {
+      where.packageId = filters.packageId;
+    }
+    if (filters.underwriterId != null) {
+      where.package = { underwriterId: filters.underwriterId };
+    }
+    return where;
+  }
+
+  private buildCustomerNameSearchWhere(name?: string): Prisma.CustomerWhereInput | undefined {
+    const trimmed = name?.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    const terms = trimmed.split(/\s+/).filter(Boolean).slice(0, 8);
+    if (terms.length === 0) {
+      return undefined;
+    }
+    return {
+      AND: terms.map((term) => ({
+        OR: [
+          { firstName: { contains: term, mode: 'insensitive' } },
+          { middleName: { contains: term, mode: 'insensitive' } },
+          { lastName: { contains: term, mode: 'insensitive' } },
+        ],
+      })),
+    };
   }
 }
 

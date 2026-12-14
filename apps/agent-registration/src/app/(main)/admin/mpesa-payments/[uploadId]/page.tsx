@@ -10,6 +10,7 @@ import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { formatTransactionReferenceForDisplay } from '@/lib/transaction-reference-display';
 import { supabase } from '@/lib/supabase';
+import { PageHeader } from '@/components/app-page-header';
 
 interface MpesaPaymentUpload {
   id: string;
@@ -170,20 +171,16 @@ export default function MpesaPaymentDetailsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <PageHeader
+        title="MPESA Payment Details"
+        description="Transaction details for uploaded statement"
+        actions={
           <Button variant="outline" onClick={() => router.push('/admin/mpesa-payments')}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back
           </Button>
-          <div>
-            <h1 className="text-3xl font-bold">MPESA Payment Details</h1>
-            <p className="text-muted-foreground mt-2">
-              Transaction details for uploaded statement
-            </p>
-          </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Error Message */}
       {error && (

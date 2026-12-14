@@ -21,6 +21,7 @@ import CreateSchemeDialog from './_components/create-scheme-dialog';
 import MemberCardWithDownload from '@/components/member-cards/MemberCardWithDownload';
 import { SAMPLE_CARD_DATA } from '@/components/member-cards/sample-card-data';
 import PackageWizard, { type PackageWizardStep } from './_components/package-wizard';
+import { PageHeader } from '@/components/app-page-header';
 import {
   packageDetailPath,
   packagePricingPath,
@@ -942,13 +943,10 @@ export default function PackageDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">Package Details</h1>
-          <p className="text-muted-foreground mt-2">
-            View and manage package information
-          </p>
-        </div>
+      <PageHeader
+        title="Package Details"
+        description="View and manage package information"
+        actions={
         <div className="flex flex-wrap gap-2">
           {canActivate && (
             <Button onClick={handleActivate} disabled={activating}>
@@ -981,7 +979,8 @@ export default function PackageDetailPage() {
             </>
           )}
         </div>
-      </div>
+        }
+      />
 
       {pricingWarning && (
         <Alert className="border-amber-200 bg-amber-50">

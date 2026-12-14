@@ -8,6 +8,7 @@ import { Loader2, ArrowLeft } from 'lucide-react';
 import { getCustomerDebugData, CustomerDebugData } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import * as Sentry from '@sentry/nextjs';
+import { PageHeader } from '@/components/app-page-header';
 
 export default function CustomerDebugPage() {
   const params = useParams();
@@ -124,18 +125,21 @@ export default function CustomerDebugPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Customer Debug Data</h1>
-          <p className="text-gray-600 mt-2">
-            Raw database records for customer: <code className="bg-gray-100 px-2 py-1 rounded text-sm">{customerId}</code>
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => router.push(`/admin/customer/${customerId}`)}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to Customer
-        </Button>
-      </div>
+      <PageHeader
+        title="Customer Debug Data"
+        description={
+          <>
+            Raw database records for customer:{' '}
+            <code className="rounded bg-gray-100 px-2 py-1 text-sm">{customerId}</code>
+          </>
+        }
+        actions={
+          <Button variant="outline" onClick={() => router.push(`/admin/customer/${customerId}`)}>
+            <ArrowLeft className="h-4 w-4 mr-2" />
+            Back to Customer
+          </Button>
+        }
+      />
 
       {/* Customer */}
       <Card>

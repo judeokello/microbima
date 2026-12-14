@@ -18,6 +18,7 @@ import {
   packageDetailPath,
   packageWizardPath,
 } from '../_components/package-wizard-routes';
+import { PageHeader } from '@/components/app-page-header';
 
 interface PlansResponse {
   status: number;
@@ -259,22 +260,18 @@ export default function PackagePricingPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">
-            {pkgName ? `${pkgName} — Pricing & Plans` : 'Pricing & Plans'}
-          </h1>
-          <p className="text-muted-foreground mt-2">
-            Manage package plans and pricing rates
-          </p>
-        </div>
-        {!wizardStep && (
-          <Button variant="outline" onClick={() => router.push(packageDetailPath(packageId))}>
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to package
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={pkgName ? `${pkgName} — Pricing & Plans` : 'Pricing & Plans'}
+        description="Manage package plans and pricing rates"
+        actions={
+          !wizardStep ? (
+            <Button variant="outline" onClick={() => router.push(packageDetailPath(packageId))}>
+              <ArrowLeft className="h-4 w-4 mr-2" />
+              Back to package
+            </Button>
+          ) : null
+        }
+      />
 
       {wizardStep && isSetupAdmin ? (
         <PackageWizard

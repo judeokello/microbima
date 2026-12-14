@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { RefreshCw } from "lucide-react";
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { PageHeader } from '@/components/app-page-header';
 
 interface BrandAmbassadorDashboardStats {
   registeredToday: number;
@@ -62,20 +63,16 @@ export default function Page() {
   return (
     <div className="@container/main flex flex-col gap-4 md:gap-6">
       {/* Header with Refresh Button */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Agent Dashboard</h1>
-          <p className="text-muted-foreground mt-2">
-            Welcome to your dashboard. Track your registrations and earnings.
-          </p>
-        </div>
-        <div className="flex items-center gap-4">
+      <PageHeader
+        title="Agent Dashboard"
+        description="Welcome to your dashboard. Track your registrations and earnings."
+        actions={
           <Button onClick={fetchDashboardStats} variant="outline" size="sm" disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {error && (
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
