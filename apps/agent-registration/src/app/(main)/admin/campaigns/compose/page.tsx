@@ -28,6 +28,7 @@ import {
   type Scheme,
 } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
+import { PageHeader } from '@/components/app-page-header'
 import {
   extractUsedPlaceholderKeys,
   removePlaceholderOccurrence,
@@ -382,7 +383,7 @@ export default function ComposeCampaignPage() {
   if (!isAdmin) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold text-gray-900">Compose unavailable</h1>
+        <PageHeader title="Compose unavailable" />
         <p className="text-sm text-gray-600">Customer care can view campaign history only.</p>
         <Button asChild variant="outline">
           <Link href="/admin/campaigns">Back to history</Link>
@@ -393,14 +394,14 @@ export default function ComposeCampaignPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Compose campaign</h1>
-        </div>
-        <Button asChild variant="outline">
-          <Link href="/admin/campaigns">Back to history</Link>
-        </Button>
-      </div>
+      <PageHeader
+        title="Compose campaign"
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/admin/campaigns">Back to history</Link>
+          </Button>
+        }
+      />
 
       {error ? (
         <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>

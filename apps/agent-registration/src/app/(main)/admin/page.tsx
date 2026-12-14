@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Users, UserPlus, Settings, BarChart3, RefreshCw, FlaskConical } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { ChartAreaInteractive } from '../dashboard/default/_components/chart-area-interactive'
+import { PageHeader } from '@/components/app-page-header'
 
 interface DashboardStats {
   totalAgents: number;
@@ -62,18 +63,16 @@ export default function AdminDashboardPage() {
   };
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Admin Dashboard</h2>
-          <p className="text-muted-foreground">
-            Manage Agents and system settings
-          </p>
-        </div>
-        <Button onClick={fetchDashboardStats} variant="outline" size="sm" disabled={loading}>
-          <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
-      </div>
+      <PageHeader
+        title="Admin Dashboard"
+        description="Manage Agents and system settings"
+        actions={
+          <Button onClick={fetchDashboardStats} variant="outline" size="sm" disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        }
+      />
 
       {error && (
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">

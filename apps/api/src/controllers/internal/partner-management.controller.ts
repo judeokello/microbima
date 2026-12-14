@@ -469,6 +469,9 @@ export class InternalPartnerManagementController {
               isActive: { type: 'boolean', example: true },
               createdAt: { type: 'string', format: 'date-time' },
               updatedAt: { type: 'string', format: 'date-time' },
+              lastSignInAt: { type: 'string', format: 'date-time', nullable: true },
+              isOnline: { type: 'boolean', example: false },
+              customersRegistered: { type: 'number', example: 12 },
               partner: {
                 type: 'object',
                 properties: {
@@ -518,6 +521,101 @@ export class InternalPartnerManagementController {
       return result;
     } catch (error) {
       this.logger.error(`[${correlationId}] Error getting brand ambassadors: ${error instanceof Error ? error.message : 'Unknown error'}`, error instanceof Error ? error.stack : undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Paginated login/logout history for a Brand Ambassador (from auth.audit_log_entries)
+   */
+  @Get('brand-ambassadors/:id/login-history')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get Brand Ambassador login history',
+    description:
+      'Returns paginated login and logout events from Supabase auth.audit_log_entries for the BA user.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Brand Ambassador ID',
+    type: 'string',
+    example: '123e4567-e89b-12d3-a456-426614174000',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number (default: 1)',
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Items per page (default: 20, max: 100)',
+    example: 20,
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Login history retrieved successfully',
+    schema: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              action: { type: 'string', example: 'login' },
+              createdAt: { type: 'string', format: 'date-time' },
+              ipAddress: { type: 'string', nullable: true },
+            },
+          },
+        },
+        pagination: {
+          type: 'object',
+          properties: {
+            page: { type: 'number' },
+            limit: { type: 'number' },
+            total: { type: 'number' },
+            totalPages: { type: 'number' },
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Brand Ambassador not found',
+  })
+  async getBrandAmbassadorLoginHistory(
+    @Param('id') id: string,
+    @CorrelationId() correlationId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    try {
+      this.logger.log(
+        `[${correlationId}] Getting login history for Brand Ambassador ${id}, page: ${page}, limit: ${limit}`,
+      );
+
+      const result = await this.partnerManagementService.getBrandAmbassadorLoginHistory(
+        id,
+        correlationId,
+        page ?? 1,
+        limit ?? 20,
+      );
+
+      this.logger.log(
+        `[${correlationId}] ✅ Retrieved ${result.items.length} login history items for BA ${id}`,
+      );
+      return result;
+    } catch (error) {
+      this.logger.error(
+        `[${correlationId}] Error getting login history: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        error instanceof Error ? error.stack : undefined,
+      );
       throw error;
     }
   }

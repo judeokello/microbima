@@ -12,6 +12,7 @@ import {
   type CampaignDetail,
 } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
+import { PageHeader } from '@/components/app-page-header'
 
 export default function CampaignDetailPage() {
   const { isAdmin } = useAuth()
@@ -83,12 +84,14 @@ export default function CampaignDetailPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Campaign detail</h1>
-        <Button asChild variant="outline">
-          <Link href="/admin/campaigns">Back</Link>
-        </Button>
-      </div>
+      <PageHeader
+        title="Campaign detail"
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/admin/campaigns">Back</Link>
+          </Button>
+        }
+      />
       {loading ? <p className="text-sm text-gray-600">Loading…</p> : null}
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
       {campaign ? (

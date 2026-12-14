@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type FormEvent } from 'react';
 import { useParams } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ import { ViewIdNumber, ViewPhoneNumber } from '@/components/view-id-number/view-
 import { formatTransactionReferenceForDisplay } from '@/lib/transaction-reference-display';
 import { TruncatedDescription } from '../../../../[underwriterId]/_components/truncated-description';
 import { validatePhoneNumber } from '@/lib/phone-validation';
+import { PageHeader } from '@/components/app-page-header';
 
 function formatUtcDate(value: string | null | undefined): string {
   if (!value) return 'Not set';
@@ -188,8 +189,11 @@ export default function SchemeDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
+  const [nameInput, setNameInput] = useState('');
+  const [appliedName, setAppliedName] = useState('');
+  const [customersLoading, setCustomersLoading] = useState(false);
   const [formData, setFormData] = useState({
     schemeName: '',
     description: '',
@@ -333,11 +337,15 @@ export default function SchemeDetailPage() {
 
   const fetchCustomers = useCallback(async () => {
     try {
+      setCustomersLoading(true);
       const token = await getSupabaseToken();
       const params = new URLSearchParams({
         page: currentPage.toString(),
         pageSize: pageSize.toString(),
       });
+      if (appliedName.trim()) {
+        params.set('name', appliedName.trim());
+      }
 
       const response = await fetch(`${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/product-management/schemes/${schemeId}/customers?${params}`, {
         headers: {
@@ -355,8 +363,10 @@ export default function SchemeDetailPage() {
       setPagination(data.pagination);
     } catch (err) {
       console.error('Error fetching customers:', err);
+    } finally {
+      setCustomersLoading(false);
     }
-  }, [schemeId, currentPage, pageSize]);
+  }, [schemeId, currentPage, pageSize, appliedName]);
 
   const fetchContacts = useCallback(async () => {
     try {
@@ -537,9 +547,10 @@ export default function SchemeDetailPage() {
     setEditing(false);
   };
 
-  const handlePageSizeChange = (newPageSize: string) => {
-    setPageSize(parseInt(newPageSize));
+  const handleCustomerNameSearch = (event?: FormEvent) => {
+    event?.preventDefault();
     setCurrentPage(1);
+    setAppliedName(nameInput.trim());
   };
 
   const handlePageChange = (newPage: number) => {
@@ -946,10 +957,16 @@ export default function SchemeDetailPage() {
 
   if (loading && !scheme) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <RefreshCw className="h-8 w-8 animate-spin" />
-        <span className="ml-2">Loading scheme...</span>
-      </div>
+      <>
+        <PageHeader
+          title="Scheme Details"
+          description={canManageScheme ? 'View and manage scheme information' : 'View scheme information'}
+        />
+        <div className="flex items-center justify-center min-h-[400px]">
+          <RefreshCw className="h-8 w-8 animate-spin" />
+          <span className="ml-2">Loading scheme...</span>
+        </div>
+      </>
     );
   }
 
@@ -971,32 +988,29 @@ export default function SchemeDetailPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Scheme Details</h1>
-          <p className="text-muted-foreground mt-2">
-            {canManageScheme ? 'View and manage scheme information' : 'View scheme information'}
-          </p>
-        </div>
-        {canManageScheme && !editing ? (
-          <Button onClick={() => setEditing(true)}>
-            <Edit className="h-4 w-4 mr-2" />
-            Edit
-          </Button>
-        ) : canManageScheme ? (
-          <div className="flex space-x-2">
-            <Button variant="outline" onClick={handleCancel}>
-              <X className="h-4 w-4 mr-2" />
-              Cancel
+      <PageHeader
+        title="Scheme Details"
+        description={canManageScheme ? 'View and manage scheme information' : 'View scheme information'}
+        actions={
+          canManageScheme && !editing ? (
+            <Button onClick={() => setEditing(true)}>
+              <Edit className="h-4 w-4 mr-2" />
+              Edit
             </Button>
-            <Button onClick={handleSave} disabled={loading}>
-              <Save className="h-4 w-4 mr-2" />
-              Save
-            </Button>
-          </div>
-        ) : null}
-      </div>
+          ) : canManageScheme ? (
+            <div className="flex space-x-2">
+              <Button variant="outline" onClick={handleCancel}>
+                <X className="h-4 w-4 mr-2" />
+                Cancel
+              </Button>
+              <Button onClick={handleSave} disabled={loading}>
+                <Save className="h-4 w-4 mr-2" />
+                Save
+              </Button>
+            </div>
+          ) : null
+        }
+      />
 
       {/* Error Message */}
       {error && (
@@ -1179,13 +1193,38 @@ export default function SchemeDetailPage() {
       {/* Customers Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Customers</CardTitle>
-          <CardDescription>
-            {pagination ? `${pagination.totalItems} total customers` : 'Loading...'}
-          </CardDescription>
+          <CardTitle>
+            Customers
+            {pagination ? (
+              <span className="ml-2 text-base font-normal text-muted-foreground">
+                ({pagination.totalItems} total customers)
+              </span>
+            ) : null}
+          </CardTitle>
         </CardHeader>
-        <CardContent>
-          {customers.length === 0 ? (
+        <CardContent className="space-y-4">
+          <form className="space-y-1" onSubmit={handleCustomerNameSearch}>
+            <Label htmlFor="customerNameSearch">Customer name</Label>
+            <div className="flex max-w-xl items-center gap-2">
+              <Input
+                id="customerNameSearch"
+                className="min-w-0 flex-1"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="Partial name match (e.g. Leo finds Leonida)"
+              />
+              <Button type="submit" disabled={customersLoading} className="shrink-0">
+                Search
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Matches any part of first, middle, or last name. Multiple words must each appear somewhere in the name.
+            </p>
+          </form>
+
+          {customersLoading && customers.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">Loading customers...</div>
+          ) : customers.length === 0 ? (
             <div className="text-center py-8">
               <p className="text-muted-foreground">No customers found</p>
             </div>
@@ -1254,8 +1293,7 @@ export default function SchemeDetailPage() {
                 </Table>
               </div>
 
-              {/* Pagination */}
-              {pagination && pagination.totalPages > 1 && (
+              {pagination && pagination.totalItems > 0 && (
                 <div className="flex items-center justify-between mt-4">
                   <div className="text-sm text-muted-foreground">
                     Showing {((pagination.page - 1) * pagination.pageSize) + 1} to{' '}
@@ -1263,34 +1301,22 @@ export default function SchemeDetailPage() {
                     {pagination.totalItems} results
                   </div>
                   <div className="flex items-center space-x-2">
-                    <select
-                      aria-label="Page size"
-                      value={pageSize.toString()}
-                      onChange={(e) => handlePageSizeChange(e.target.value)}
-                      className="px-3 py-1 border rounded-md text-sm"
-                    >
-                      <option value="10">10</option>
-                      <option value="20">20</option>
-                      <option value="30">30</option>
-                      <option value="50">50</option>
-                      <option value="100">100</option>
-                    </select>
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => handlePageChange(currentPage - 1)}
-                      disabled={!pagination.hasPreviousPage}
+                      disabled={!pagination.hasPreviousPage || customersLoading}
                     >
                       Previous
                     </Button>
                     <span className="text-sm">
-                      Page {pagination.page} of {pagination.totalPages}
+                      Page {pagination.page} of {Math.max(pagination.totalPages, 1)}
                     </span>
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => handlePageChange(currentPage + 1)}
-                      disabled={!pagination.hasNextPage}
+                      disabled={!pagination.hasNextPage || customersLoading}
                     >
                       Next
                     </Button>

@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Upload, RefreshCw } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
+import { PageHeader } from '@/components/app-page-header';
 
 interface MpesaPaymentUpload {
   id: string;
@@ -199,13 +200,10 @@ export default function MpesaPaymentsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">MPESA Payments</h1>
-          <p className="text-muted-foreground mt-2">
-            Upload and manage MPESA payment statements
-          </p>
-        </div>
+      <PageHeader
+        title="MPESA Payments"
+        description="Upload and manage MPESA payment statements"
+        actions={
         <div className="flex items-center gap-2">
           <input
             ref={fileInputRef}
@@ -240,7 +238,8 @@ export default function MpesaPaymentsPage() {
             )}
           </Button>
         </div>
-      </div>
+        }
+      />
 
       {/* Error Message */}
       {error && (

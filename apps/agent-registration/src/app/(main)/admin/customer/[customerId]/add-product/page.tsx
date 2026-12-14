@@ -23,6 +23,7 @@ import {
   type Plan,
   type Scheme,
 } from '@/lib/api';
+import { PageHeader } from '@/components/app-page-header';
 import {
   additionalSpouseCount,
   maxDependantSlots,
@@ -350,13 +351,15 @@ export default function AddProductPage() {
   }
 
   return (
-    <div className="p-6 max-w-3xl space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Add product</h1>
-        <Button variant="ghost" onClick={() => router.push(`/admin/customer/${customerId}?tab=products`)}>
-          Cancel
-        </Button>
-      </div>
+    <div className="max-w-3xl space-y-4">
+      <PageHeader
+        title="Add product"
+        actions={
+          <Button variant="ghost" onClick={() => router.push(`/admin/customer/${customerId}?tab=products`)}>
+            Cancel
+          </Button>
+        }
+      />
       {error && <p className="text-sm text-destructive">{error}</p>}
       {success && <p className="text-sm text-green-700">{success}</p>}
 

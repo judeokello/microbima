@@ -18,6 +18,7 @@ import MemberCardsTab from '../../../customer/[customerId]/_components/member-ca
 import MessagingTab from '../../../customer/[customerId]/_components/messaging-tab';
 import ProductsTab from '../../../customer/[customerId]/_components/products-tab';
 import { useEditPermissions } from '../../../customer/[customerId]/_hooks/use-edit-permissions';
+import { PageHeader } from '@/components/app-page-header';
 
 const CUSTOMER_TABS = new Set(['details', 'products', 'payments', 'member-cards', 'messages']);
 
@@ -111,12 +112,10 @@ export default function CustomerDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900">Customer Details</h1>
-        <p className="text-gray-600 mt-2">
-          View and manage customer information, family members, and payment history
-        </p>
-      </div>
+      <PageHeader
+        title="Customer Details"
+        description="View and manage customer information, family members, and payment history"
+      />
 
       <Tabs
         value={activeTab}

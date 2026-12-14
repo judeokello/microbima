@@ -4,6 +4,8 @@ import { ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { Card, CardContent } from '@/components/ui/card';
 import { CheckCircle, Circle } from 'lucide-react';
+import { SessionIdleGuard } from '@/components/session-idle-guard';
+import { useAuth } from '@/hooks/useAuth';
 
 interface WizardStep {
   id: string;
@@ -23,10 +25,12 @@ interface WizardLayoutProps {
 
 export default function WizardLayout({ children }: WizardLayoutProps) {
   const pathname = usePathname();
+  const { user } = useAuth();
   const currentStepIndex = steps.findIndex(step => step.path === pathname);
 
   return (
     <div className="min-h-screen bg-gray-50">
+      <SessionIdleGuard enabled={!!user} />
       <div className="max-w-4xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="mb-8">

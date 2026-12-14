@@ -28,6 +28,7 @@ import {
 } from '@/lib/api';
 import { Loader2, RefreshCw, ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import { ViewIdNumber, ViewPhoneNumber } from '@/components/view-id-number/view-id-number';
+import { PageHeader } from '@/components/app-page-header';
 import { Fragment } from 'react';
 
 export default function MemberNumberReconciliationPage() {
@@ -99,12 +100,10 @@ export default function MemberNumberReconciliationPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Member Number Reconciliation</h1>
-        <p className="text-muted-foreground mt-1">
-          First 140 customers by creation date. Align policy numbers and member numbers with issued cards. Temporary feature.
-        </p>
-      </div>
+      <PageHeader
+        title="Member Number Reconciliation"
+        description="First 140 customers by creation date. Align policy numbers and member numbers with issued cards. Temporary feature."
+      />
 
       <div className="flex justify-between items-center">
         <Button variant="outline" onClick={load} disabled={loading}>

@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/table'
 import { listMessagingCampaigns, type CampaignDetail } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
+import { PageHeader } from '@/components/app-page-header'
 
 export default function CampaignsHistoryPage() {
   const { isAdmin } = useAuth()
@@ -41,17 +42,17 @@ export default function CampaignsHistoryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Campaigns</h1>
-          <p className="text-sm text-gray-600">Compose and track admin messaging campaigns.</p>
-        </div>
-        {isAdmin ? (
-          <Button asChild>
-            <Link href="/admin/campaigns/compose">Compose campaign</Link>
-          </Button>
-        ) : null}
-      </div>
+      <PageHeader
+        title="Campaigns"
+        description="Compose and track admin messaging campaigns."
+        actions={
+          isAdmin ? (
+            <Button asChild>
+              <Link href="/admin/campaigns/compose">Compose campaign</Link>
+            </Button>
+          ) : null
+        }
+      />
       <Card>
         <CardHeader>
           <CardTitle>History</CardTitle>

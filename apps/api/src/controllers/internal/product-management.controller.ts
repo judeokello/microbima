@@ -931,6 +931,24 @@ export class ProductManagementController {
     type: Number,
     example: 20,
   })
+  @ApiQuery({
+    name: 'schemeName',
+    description: 'Partial scheme name (case-insensitive). Optional; can be used alone or with underwriterId / packageId.',
+    required: false,
+    type: String,
+  })
+  @ApiQuery({
+    name: 'underwriterId',
+    description: 'Filter by underwriter. Optional; can be used alone or combined.',
+    required: false,
+    type: Number,
+  })
+  @ApiQuery({
+    name: 'packageId',
+    description: 'Filter by package. Optional; can be used alone or combined.',
+    required: false,
+    type: Number,
+  })
   @ApiResponse({
     status: 200,
     description: 'Schemes retrieved successfully',
@@ -943,6 +961,9 @@ export class ProductManagementController {
   async getAllSchemesWithCounts(
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('schemeName') schemeName?: string,
+    @Query('underwriterId') underwriterId?: string,
+    @Query('packageId') packageId?: string,
     @CorrelationId() correlationId?: string
   ): Promise<GlobalSchemesListResponseDto> {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -951,7 +972,12 @@ export class ProductManagementController {
     const result = await this.productManagementService.getAllSchemesWithCounts(
       pageNum,
       pageSizeNum,
-      correlationId ?? 'unknown'
+      correlationId ?? 'unknown',
+      {
+        schemeName,
+        underwriterId: parseOptionalPositiveInt(underwriterId),
+        packageId: parseOptionalPositiveInt(packageId),
+      },
     );
 
     return {
@@ -1130,10 +1156,16 @@ export class ProductManagementController {
   })
   @ApiQuery({
     name: 'pageSize',
-    description: 'Items per page (default: 20, max: 100)',
+    description: 'Items per page (default: 10, max: 100)',
     required: false,
     type: Number,
-    example: 20,
+    example: 10,
+  })
+  @ApiQuery({
+    name: 'name',
+    description: 'Customer name search (matches any part of first, middle, or last name). Optional.',
+    required: false,
+    type: String,
   })
   @ApiResponse({
     status: 200,
@@ -1152,16 +1184,18 @@ export class ProductManagementController {
     @Param('schemeId', ParseIntPipe) schemeId: number,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('name') name?: string,
     @CorrelationId() correlationId?: string
   ): Promise<SchemeCustomersResponseDto> {
     const pageNum = page ? parseInt(page, 10) : 1;
-    const pageSizeNum = pageSize ? parseInt(pageSize, 10) : 20;
+    const pageSizeNum = pageSize ? parseInt(pageSize, 10) : 10;
 
     const result = await this.productManagementService.getSchemeCustomers(
       schemeId,
       pageNum,
       pageSizeNum,
-      correlationId ?? 'unknown'
+      correlationId ?? 'unknown',
+      name,
     );
 
     return {
@@ -1591,5 +1625,16 @@ export class ProductManagementController {
       data,
     };
   }
+}
+
+function parseOptionalPositiveInt(value?: string): number | undefined {
+  if (value == null || value.trim() === '') {
+    return undefined;
+  }
+  const parsed = parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return undefined;
+  }
+  return parsed;
 }
 

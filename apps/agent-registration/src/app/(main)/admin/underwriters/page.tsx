@@ -10,6 +10,7 @@ import { RefreshCw, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import * as Sentry from '@sentry/nextjs';
 import CreateUnderwriterDialog from './_components/create-underwriter-dialog';
+import { PageHeader } from '@/components/app-page-header';
 
 interface Underwriter {
   id: number;
@@ -127,18 +128,16 @@ export default function UnderwritersPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Underwriters</h1>
-          <p className="text-muted-foreground mt-2">
-            Manage underwriters and their packages
-          </p>
-        </div>
-        <Button onClick={() => setCreateDialogOpen(true)}>
-          <Plus className="h-4 w-4 mr-2" />
-          Create Underwriter
-        </Button>
-      </div>
+      <PageHeader
+        title="Underwriters"
+        description="Manage underwriters and their packages"
+        actions={
+          <Button onClick={() => setCreateDialogOpen(true)}>
+            <Plus className="h-4 w-4 mr-2" />
+            Create Underwriter
+          </Button>
+        }
+      />
 
       {/* Error Message */}
       {error && (
