@@ -22,8 +22,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  getCustomersWithoutPolicies,
-  getCustomersWithoutPolicyNoPayments,
+  getRecoveryCustomers,
   createPolicyFromRecovery,
   createPolicyWithoutPayments,
   getPackagePlans,
@@ -74,12 +73,9 @@ export default function RecoveryPage() {
     try {
       setLoading(true);
       setError(null);
-      const [withPaymentsRes, noPaymentsRes] = await Promise.all([
-        getCustomersWithoutPolicies(),
-        getCustomersWithoutPolicyNoPayments(),
-      ]);
-      setCustomersWithPayments(withPaymentsRes.customers);
-      setCustomersNoPayments(noPaymentsRes.customers);
+      const res = await getRecoveryCustomers();
+      setCustomersWithPayments(res.withPayments);
+      setCustomersNoPayments(res.withoutPayments);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load');
     } finally {

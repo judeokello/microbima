@@ -19,6 +19,8 @@ import { Request } from 'express';
 import { PolicyService } from '../../services/policy.service';
 import {
   GetCustomersWithoutPoliciesResponseDto,
+  GetRecoveryCustomersResponseDto,
+  CustomerWithoutPolicyDto,
   CreatePolicyFromRecoveryRequestDto,
   GetMemberNumberReconciliationResponseDto,
   ReconcilePolicyMemberNumbersRequestDto,
@@ -50,12 +52,71 @@ export class RecoveryController {
     return { userId, userRoles, createdByFilter };
   }
 
+  private mapRecoveryCustomer(c: {
+    id: string;
+    fullName: string;
+    idNumber: string;
+    packageId: number;
+    packageName: string;
+    payments: Array<{
+      id: string;
+      transactionReference: string;
+      paidIn: number;
+      completionTime: Date;
+      accountNumber: string | null;
+    }>;
+    earliestPaymentDate: Date | null;
+    registeredAt: Date;
+    registeredByDisplayName: string | null;
+  }): CustomerWithoutPolicyDto {
+    return {
+      id: c.id,
+      fullName: c.fullName,
+      idNumber: c.idNumber,
+      packageId: c.packageId,
+      packageName: c.packageName,
+      payments: c.payments.map((p) => ({
+        id: p.id,
+        transactionReference: p.transactionReference,
+        paidIn: p.paidIn,
+        completionTime: p.completionTime.toISOString(),
+        accountNumber: p.accountNumber,
+      })),
+      earliestPaymentDate: c.earliestPaymentDate
+        ? c.earliestPaymentDate.toISOString()
+        : '',
+      registeredAt: c.registeredAt.toISOString(),
+      registeredByDisplayName: c.registeredByDisplayName,
+    };
+  }
+
+  @Get('customers')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get recovery candidates (with and without M-Pesa payments) in one call',
+    description:
+      'Customers with a package and no policy, split by matching M-Pesa report items. Agents see only their registrations; registration_admin and customer_care see all.',
+  })
+  @ApiResponse({ status: 200, description: 'Recovery candidate lists' })
+  async getRecoveryCustomers(
+    @CorrelationId() correlationId: string,
+    @Req() req: Request
+  ): Promise<GetRecoveryCustomersResponseDto> {
+    const { createdByFilter } = this.recoveryScope(req);
+    const { withPayments, withoutPayments } =
+      await this.policyService.getRecoveryCustomers(correlationId, createdByFilter);
+    return {
+      withPayments: withPayments.map((c) => this.mapRecoveryCustomer(c)),
+      withoutPayments: withoutPayments.map((c) => this.mapRecoveryCustomer(c)),
+    };
+  }
+
   @Get('customers-without-policies')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Get customers without policies who have M-Pesa payments',
     description:
-      'Returns customers where accountNumber in mpesa_payment_report_items matches customers.idNumber, and the customer has no policy. Agents see only their registrations; registration_admin and customer_care see all.',
+      'Legacy single-list endpoint; prefer GET /internal/recovery/customers. Same scope rules.',
   })
   @ApiResponse({ status: 200, description: 'List of customers with payments' })
   async getCustomersWithoutPolicies(
@@ -69,23 +130,7 @@ export class RecoveryController {
         createdByFilter
       );
     return {
-      customers: customers.map((c) => ({
-        id: c.id,
-        fullName: c.fullName,
-        idNumber: c.idNumber,
-        packageId: c.packageId,
-        packageName: c.packageName,
-        payments: c.payments.map((p) => ({
-          id: p.id,
-          transactionReference: p.transactionReference,
-          paidIn: p.paidIn,
-          completionTime: p.completionTime.toISOString(),
-          accountNumber: p.accountNumber,
-        })),
-        earliestPaymentDate: c.earliestPaymentDate.toISOString(),
-        registeredAt: c.registeredAt.toISOString(),
-        registeredByDisplayName: c.registeredByDisplayName,
-      })),
+      customers: customers.map((c) => this.mapRecoveryCustomer(c)),
     };
   }
 
@@ -94,7 +139,7 @@ export class RecoveryController {
   @ApiOperation({
     summary: 'Get customers with no policy and no M-Pesa payments',
     description:
-      'Returns customers who have a package (from scheme) but no policy and no payment records matching their idNumber. Agents see only their registrations; registration_admin and customer_care see all.',
+      'Legacy single-list endpoint; prefer GET /internal/recovery/customers. Same scope rules.',
   })
   @ApiResponse({ status: 200, description: 'List of customers with no payments' })
   async getCustomersWithoutPolicyNoPayments(
@@ -108,19 +153,7 @@ export class RecoveryController {
         createdByFilter
       );
     return {
-      customers: customers.map((c) => ({
-        id: c.id,
-        fullName: c.fullName,
-        idNumber: c.idNumber,
-        packageId: c.packageId,
-        packageName: c.packageName,
-        payments: [],
-        earliestPaymentDate: c.earliestPaymentDate
-          ? c.earliestPaymentDate.toISOString()
-          : '',
-        registeredAt: c.registeredAt.toISOString(),
-        registeredByDisplayName: c.registeredByDisplayName,
-      })),
+      customers: customers.map((c) => this.mapRecoveryCustomer(c)),
     };
   }
 
