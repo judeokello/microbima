@@ -433,7 +433,8 @@ export class InternalPartnerManagementController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Get all Brand Ambassadors (Internal API)',
-    description: 'Retrieves a paginated list of all Brand Ambassadors in the system. This endpoint is for internal admin use only.'
+    description:
+      'Retrieves a paginated list of Brand Ambassadors. Non-root viewers never see the root (bootstrap) user. Internal admin use only.',
   })
   @ApiQuery({
     name: 'page',
@@ -467,6 +468,8 @@ export class InternalPartnerManagementController {
               phoneNumber: { type: 'string', example: '+254700000000' },
               perRegistrationRateCents: { type: 'number', example: 500 },
               isActive: { type: 'boolean', example: true },
+              isStaff: { type: 'boolean', example: false },
+              isBootstrapUser: { type: 'boolean', example: false },
               createdAt: { type: 'string', format: 'date-time' },
               updatedAt: { type: 'string', format: 'date-time' },
               lastSignInAt: { type: 'string', format: 'date-time', nullable: true },
@@ -505,6 +508,7 @@ export class InternalPartnerManagementController {
   })
   async getAllBrandAmbassadors(
     @CorrelationId() correlationId: string,
+    @UserId() userId: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
@@ -514,7 +518,8 @@ export class InternalPartnerManagementController {
       const result = await this.partnerManagementService.getAllBrandAmbassadors(
         correlationId,
         page ?? 1,
-        limit ?? 10
+        limit ?? 10,
+        userId,
       );
 
       this.logger.log(`[${correlationId}] ✅ Retrieved ${result.brandAmbassadors.length} brand ambassadors`);
@@ -591,6 +596,7 @@ export class InternalPartnerManagementController {
   })
   async getBrandAmbassadorLoginHistory(
     @Param('id') id: string,
+    @UserId() userId: string,
     @CorrelationId() correlationId: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
@@ -605,6 +611,7 @@ export class InternalPartnerManagementController {
         correlationId,
         page ?? 1,
         limit ?? 20,
+        userId,
       );
 
       this.logger.log(
@@ -834,6 +841,7 @@ export class InternalPartnerManagementController {
   })
   async getBrandAmbassadorRoles(
     @Param('id') id: string,
+    @UserId() userId: string,
     @CorrelationId() correlationId: string,
   ) {
     try {
@@ -841,7 +849,8 @@ export class InternalPartnerManagementController {
 
       const roles = await this.partnerManagementService.getBrandAmbassadorRoles(
         id,
-        correlationId
+        correlationId,
+        userId,
       );
 
       this.logger.log(`[${correlationId}] ✅ Roles retrieved successfully for Brand Ambassador: ${id}`);
@@ -892,6 +901,7 @@ export class InternalPartnerManagementController {
   async updateBrandAmbassadorPassword(
     @Param('id') id: string,
     @Body() dto: UpdateBrandAmbassadorPasswordRequestDto,
+    @UserId() userId: string,
     @CorrelationId() correlationId: string,
   ) {
     try {
@@ -900,7 +910,8 @@ export class InternalPartnerManagementController {
       const result = await this.partnerManagementService.updateBrandAmbassadorPassword(
         id,
         dto.password,
-        correlationId
+        correlationId,
+        userId,
       );
 
       this.logger.log(`[${correlationId}] ✅ Password updated successfully for Brand Ambassador: ${id}`);

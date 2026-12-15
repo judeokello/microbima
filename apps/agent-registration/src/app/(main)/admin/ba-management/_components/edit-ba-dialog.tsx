@@ -56,6 +56,7 @@ export default function EditBADialog({
   const [error, setError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const { isBootstrap, loading: bootstrapLoading } = useIsBootstrap();
+  const isRootUser = brandAmbassador.isBootstrapUser === true;
 
   // Load partners + roles when dialog opens for a given BA
   useEffect(() => {
@@ -227,7 +228,7 @@ export default function EditBADialog({
         updateData.perRegistrationRateShillings = rateShillings;
       }
 
-      if (formData.isActive !== brandAmbassador.isActive) {
+      if (!isRootUser && formData.isActive !== brandAmbassador.isActive) {
         updateData.isActive = formData.isActive;
       }
 
@@ -460,15 +461,18 @@ export default function EditBADialog({
                 Status
               </Label>
               <p className="text-sm text-muted-foreground">
-                {formData.isActive
-                  ? 'Brand Ambassador is active and can log in'
-                  : 'Brand Ambassador is inactive and cannot log in'}
+                {isRootUser
+                  ? 'Root user status cannot be changed'
+                  : formData.isActive
+                    ? 'Brand Ambassador is active and can log in'
+                    : 'Brand Ambassador is inactive and cannot log in'}
               </p>
             </div>
             <Switch
               id="isActive"
               checked={formData.isActive}
               onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
+              disabled={isRootUser}
             />
           </div>
 

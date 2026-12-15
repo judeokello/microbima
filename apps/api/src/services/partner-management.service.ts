@@ -668,7 +668,8 @@ export class PartnerManagementService {
   async getAllBrandAmbassadors(
     correlationId: string,
     page: number = 1,
-    limit: number = 10
+    limit: number = 10,
+    viewerUserId?: string,
   ): Promise<{
     brandAmbassadors: Array<{
       id: string;
@@ -680,6 +681,7 @@ export class PartnerManagementService {
       perRegistrationRateCents?: number | null;
       isActive: boolean;
       isStaff: boolean;
+      isBootstrapUser: boolean;
       createdAt: Date;
       updatedAt: Date;
       lastSignInAt: Date | null;
@@ -706,9 +708,21 @@ export class PartnerManagementService {
       const validatedLimit = Math.min(100, Math.max(1, limit));
       const skip = (validatedPage - 1) * validatedLimit;
 
+      const bootstrapUserId = await this.bootstrapUserService.getBootstrapUserId();
+      const viewerIsRoot =
+        !!viewerUserId &&
+        bootstrapUserId !== null &&
+        viewerUserId === bootstrapUserId;
+      // Non-root viewers must not see the root (bootstrap) user at all
+      const where: Prisma.BrandAmbassadorWhereInput =
+        !viewerIsRoot && bootstrapUserId
+          ? { userId: { not: bootstrapUserId } }
+          : {};
+
       // Get brand ambassadors with partner information
       const [brandAmbassadors, total] = await Promise.all([
         this.prismaService.brandAmbassador.findMany({
+          where,
           skip,
           take: validatedLimit,
           include: {
@@ -724,7 +738,7 @@ export class PartnerManagementService {
             createdAt: 'desc',
           },
         }),
-        this.prismaService.brandAmbassador.count(),
+        this.prismaService.brandAmbassador.count({ where }),
       ]);
 
       const totalPages = Math.ceil(total / validatedLimit);
@@ -750,6 +764,7 @@ export class PartnerManagementService {
             perRegistrationRateCents: ba.perRegistrationRateCents,
             isActive: ba.isActive,
             isStaff: ba.isStaff,
+            isBootstrapUser: bootstrapUserId !== null && ba.userId === bootstrapUserId,
             createdAt: ba.createdAt,
             updatedAt: ba.updatedAt,
             lastSignInAt: presence?.lastSignInAt ?? null,
@@ -881,6 +896,7 @@ export class PartnerManagementService {
     correlationId: string,
     page: number = 1,
     limit: number = 20,
+    actorUserId?: string,
   ): Promise<{
     items: Array<{
       id: string;
@@ -906,6 +922,10 @@ export class PartnerManagementService {
 
     if (!brandAmbassador) {
       throw new NotFoundException(`Brand Ambassador with ID ${baId} not found`);
+    }
+
+    if (actorUserId) {
+      await this.assertCanManageBrandAmbassador(brandAmbassador.userId, actorUserId);
     }
 
     const userId = brandAmbassador.userId;
@@ -1038,6 +1058,24 @@ export class PartnerManagementService {
   }
 
   /**
+   * Non-root actors cannot view or manage the root (bootstrap) user.
+   * Throws NotFoundException to hide the account's existence.
+   */
+  private async assertCanManageBrandAmbassador(
+    targetUserId: string,
+    actorUserId: string,
+  ): Promise<void> {
+    const targetIsRoot = await this.bootstrapUserService.isBootstrapUser(targetUserId);
+    if (!targetIsRoot) {
+      return;
+    }
+    const actorIsRoot = await this.bootstrapUserService.isBootstrapUser(actorUserId);
+    if (!actorIsRoot) {
+      throw new NotFoundException('Brand Ambassador not found');
+    }
+  }
+
+  /**
    * Update a Brand Ambassador
    * @param id - Brand Ambassador ID
    * @param updateData - Update data
@@ -1069,6 +1107,8 @@ export class PartnerManagementService {
       throw new NotFoundException(`Brand Ambassador with ID ${id} not found`);
     }
 
+    await this.assertCanManageBrandAmbassador(existingBA.userId, updatedByUserId);
+
     // Validate partner if partnerId is being updated
     if (updateData.partnerId !== undefined) {
       const partner = await this.prismaService.partner.findFirst({
@@ -1080,6 +1120,17 @@ export class PartnerManagementService {
 
       if (!partner) {
         throw new NotFoundException(`Partner with ID ${updateData.partnerId} not found or inactive`);
+      }
+    }
+
+    // Root (bootstrap) user must remain active — cannot be deactivated (even by root)
+    if (updateData.isActive === false) {
+      const isRootUser = await this.bootstrapUserService.isBootstrapUser(existingBA.userId);
+      if (isRootUser) {
+        throw ValidationException.forField(
+          'isActive',
+          'Root user status cannot be set to inactive',
+        );
       }
     }
 
@@ -1218,7 +1269,8 @@ export class PartnerManagementService {
    */
   async getBrandAmbassadorRoles(
     baId: string,
-    correlationId: string
+    correlationId: string,
+    actorUserId?: string,
   ): Promise<string[]> {
     this.logger.log(`[${correlationId}] Getting roles for Brand Ambassador: ${baId}`);
 
@@ -1229,6 +1281,10 @@ export class PartnerManagementService {
 
     if (!brandAmbassador) {
       throw new NotFoundException(`Brand Ambassador with ID ${baId} not found`);
+    }
+
+    if (actorUserId) {
+      await this.assertCanManageBrandAmbassador(brandAmbassador.userId, actorUserId);
     }
 
     // Get user from Supabase
@@ -1260,7 +1316,8 @@ export class PartnerManagementService {
   async updateBrandAmbassadorPassword(
     baId: string,
     password: string,
-    correlationId: string
+    correlationId: string,
+    actorUserId?: string,
   ) {
     this.logger.log(`[${correlationId}] Updating password for Brand Ambassador: ${baId}`);
 
@@ -1271,6 +1328,10 @@ export class PartnerManagementService {
 
     if (!brandAmbassador) {
       throw new NotFoundException(`Brand Ambassador with ID ${baId} not found`);
+    }
+
+    if (actorUserId) {
+      await this.assertCanManageBrandAmbassador(brandAmbassador.userId, actorUserId);
     }
 
     // Update password using Supabase admin API
