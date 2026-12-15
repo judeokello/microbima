@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { CheckCircle, Circle } from 'lucide-react';
 import { SessionIdleGuard } from '@/components/session-idle-guard';
 import { useAuth } from '@/hooks/useAuth';
+import { useBAStatusCheck } from '@/hooks/useBAStatusCheck';
 
 interface WizardStep {
   id: string;
@@ -26,6 +27,7 @@ interface WizardLayoutProps {
 export default function WizardLayout({ children }: WizardLayoutProps) {
   const pathname = usePathname();
   const { user } = useAuth();
+  useBAStatusCheck();
   const currentStepIndex = steps.findIndex(step => step.path === pathname);
 
   return (

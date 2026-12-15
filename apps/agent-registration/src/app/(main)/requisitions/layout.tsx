@@ -4,6 +4,7 @@ import React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
+import { useBAStatusCheck } from '@/hooks/useBAStatusCheck'
 import { Button } from '@/components/ui/button'
 import { SessionIdleGuard, isPortalSessionExpiredFlagSet } from '@/components/session-idle-guard'
 import { SessionExpiredScreen } from '@/components/session-expired-screen'
@@ -23,6 +24,7 @@ export default function RequisitionsLayout({ children }: { children: React.React
     isSetupAdmin,
     signOut,
   } = useAuth()
+  useBAStatusCheck()
   const signedInLabel =
     (userMetadata?.displayName?.trim() ? userMetadata.displayName.trim() : null) ??
     user?.email ??
