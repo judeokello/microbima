@@ -21,6 +21,8 @@ export interface BrandAmbassador {
   perRegistrationRateCents?: number
   isActive: boolean
   isStaff: boolean
+  /** True when this BA is the system root (bootstrap) user — status cannot be deactivated */
+  isBootstrapUser?: boolean
   createdAt: string
   updatedAt?: string
   lastSignInAt?: string | null
