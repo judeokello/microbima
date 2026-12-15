@@ -65,6 +65,20 @@ export class GetCustomersWithoutPoliciesResponseDto {
   customers: CustomerWithoutPolicyDto[];
 }
 
+export class GetRecoveryCustomersResponseDto {
+  @ApiProperty({
+    description: 'Customers without a policy who have matching M-Pesa payments',
+    type: [CustomerWithoutPolicyDto],
+  })
+  withPayments: CustomerWithoutPolicyDto[];
+
+  @ApiProperty({
+    description: 'Customers without a policy and without matching M-Pesa payments',
+    type: [CustomerWithoutPolicyDto],
+  })
+  withoutPayments: CustomerWithoutPolicyDto[];
+}
+
 export class CreatePolicyFromRecoveryRequestDto {
   @ApiProperty({ description: 'Customer ID', example: '123e4567-e89b-12d3-a456-426614174000' })
   @IsUUID()
