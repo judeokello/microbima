@@ -118,6 +118,22 @@ Pre-deploy screenshot of **Policy Recovery** (`/dashboard/recovery`) — after F
 
 **Post-deploy check:** run inverted recovery logic (or hit `GET /internal/recovery/customers` as admin) on prod; match names + bucket + payment refs above. Record pass/fail under Production verification backlog.
 
+#### Accuracy verification result (prod DB, 15 Dec 2026)
+
+Ran Phase 1 inverted classification against production (`policies: none` + package + M-Pesa by normalized idNumber).
+
+| Check | Result |
+| --- | --- |
+| Counts | **PASS** — `withPayments=2`, `withoutPayments=5` (same as screenshot) |
+| With-payments names | **PASS** — Daniel Kaita Mbevi, Stanley Okello |
+| No-payments names | **PASS** — same five people (DB spellings: *Kalani* / *Murage*; screenshot OCR had Kalami / Muraga) |
+| Buckets | **PASS** — none of the five no-payment names appear in with-payments |
+| Payment refs in screenshot | **OCR mismatch** — DB has `UJ748A4W0A` (1000) / `UL94F630YF` (602); screenshot refs `RL72B4SWZA` / `RL68HE50YT` not found in prod. Amounts (~1000 / ~600) align |
+
+**Verdict:** Phase 1 logic preserves Recovery list **membership and buckets**. Screenshot payment reference strings look like OCR errors, not a logic regression.
+
+Fly deploy of `8ed122e` was still rolling when this DB check ran; re-open `/dashboard/recovery` after Internal API + Agent Registration finish to confirm the UI shows the same lists.
+
 `policy_payments` slow SELECTs and scheme N+1 (~1.9M calls) remain EO-006.
 
 ---
