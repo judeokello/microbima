@@ -24,11 +24,11 @@ Come back here before declaring egress wins or tuning the next fix based on “f
 
 | ID | Symptom | Fix status |
 | --- | --- | --- |
-| [EO-001](#eo-001-system_settings-hot-path-storm) | Millions of `system_settings` / `_meta` reads | Deployed — **prod verify pending** |
-| [EO-002](#eo-002-messaging-outbox-5s-poll) | ~12.7 `messaging_deliveries` claim polls / min while idle | Deployed — **prod verify pending** |
-| [EO-003](#eo-003-wake-miss-visibility) | Silent ~60s SMS/email lag if wake fails | Deployed with EO-002 — **prod verify pending** |
-| [EO-004](#eo-004-lct-member-sync-targets-full-table-reads-next) | Repeated near-full `lct_member_sync_targets` pulls | **In progress** — paginate `/admin/lct-exports` |
-| EO-005 (sketch) | Wide / unpaged `mpesa_payment_report_items` + recovery scans | After EO-004 |
+| [EO-001](#eo-001-system_settings-hot-path-storm) | Millions of `system_settings` / `_meta` reads | Deployed — **prod verified** |
+| [EO-002](#eo-002-messaging-outbox-5s-poll) | ~12.7 `messaging_deliveries` claim polls / min while idle | Deployed — **prod verified** |
+| [EO-003](#eo-003-wake-miss-visibility) | Silent ~60s SMS/email lag if wake fails | Deployed with EO-002 — **prod verified (healthy path)** |
+| [EO-004](#eo-004-lct-member-sync-targets-full-table-reads-next) | Repeated near-full `lct_member_sync_targets` pulls | Deployed — paginate `/admin/lct-exports` |
+| [EO-005](#eo-005-mpesa-report-item-bulk-reads) | Wide / unpaged `mpesa_payment_report_items` + recovery scans | **Recovery Phase 1** in progress; other M-Pesa paths later |
 | EO-006 (sketch) | Slow `policy_payments` SELECTs; scheme N+1 chatty reads | Later |
 
 ---
@@ -74,15 +74,51 @@ Revert pagination API/UI to prior unbounded `findMany` only if admin export beco
 
 ---
 
-## EO-005 sketch (after EO-004): M-Pesa report item bulk reads
+## EO-005: M-Pesa report item bulk reads
 
 | Signal | Detail |
 | --- | --- |
 | Wide SELECT | **258** × **~7684** rows; **149** × **~11521** rows — est. **~0.7–1.4 GB** class |
-| Hot paths | Recovery `getCustomersWithoutPoliciesWithPayments` (full table-ish `findMany`); statement upload match; upload details loading `messageBlob`; remap lists without `LIMIT` |
-| Direction | Paginate recovery; stop loading all policies with `paymentAcNumber`; omit `messageBlob` from list selects; LIMIT account remap queries |
+| Hot paths | Recovery lists; statement upload match; upload details `messageBlob`; remap without `LIMIT` |
 
-`policy_payments` slow SELECTs and scheme N+1 (~1.9M calls) remain later.
+### EO-005 Recovery Phase 1
+
+**Challenge:** `/dashboard/recovery` called two APIs; each scanned all paid `mpesa_payment_report_items` and N+1’d policy/package per customer.
+
+**Fix:**
+
+- `PolicyService.getRecoveryCustomers` — customers with `policies: { none }` first; batch package links; M-Pesa `IN` only those normalized idNumbers; split `{ withPayments, withoutPayments }`.
+- `GET /internal/recovery/customers` — one call for the page.
+- Legacy single-list routes wrap the shared method.
+
+**Deferred (Phase 2):** periodic materializer + heartbeat — only if egress still painful after Phase 1.
+
+**Still open under EO-005:** statement upload / `messageBlob` / remap LIMIT (separate follow-ups).
+
+#### Accuracy verification baseline (prod UI, 15 Dec 2026)
+
+Pre-deploy screenshot of **Policy Recovery** (`/dashboard/recovery`) — after Fly rolls the Phase 1 build, re-query production and confirm the same people/buckets (counts may grow if new no-policy customers appear; the listed rows must still classify the same way).
+
+**With M-Pesa payments (no policy)** — expect these 2 (or still present if not yet recovered):
+
+| Name | Masked ID | Package | Payment ref | Amount |
+| --- | --- | --- | --- | --- |
+| Daniel Kaita Mbevi | 12\*\*\*\*13 | Maisha | RL72B4SWZA | KES 1,000 |
+| Stanley Okello | 24\*\*\*\*94 | Mfariji Boda/Maisha/Tuk Tuk | RL68HE50YT | KES 600 |
+
+**No policy, no payments** — expect these 5 (or still present if not yet recovered):
+
+| Name | Masked ID | Package |
+| --- | --- | --- |
+| Daniel Kasyoka Kalami | 29\*\*\*\*72 | Mfariji Go |
+| Edward Otieno | 25\*\*\*\*65 | Mfariji Go |
+| Charles Waweru Muraga | 27\*\*\*\*53 | Mfariji Go |
+| Juma Nasoro | 10\*\*\*\*83 | Mfariji Boda/Maisha/Tuk Tuk |
+| Priscah Adhiambo | 32\*\*\*\*14 | Maisha |
+
+**Post-deploy check:** run inverted recovery logic (or hit `GET /internal/recovery/customers` as admin) on prod; match names + bucket + payment refs above. Record pass/fail under Production verification backlog.
+
+`policy_payments` slow SELECTs and scheme N+1 (~1.9M calls) remain EO-006.
 
 ---
 

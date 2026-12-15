@@ -2109,15 +2109,17 @@ export class PolicyService {
   }
 
   /**
-   * Get customers without policies who have M-Pesa payments where accountNumber matches idNumber.
-   * Used for recovery flow when policy creation failed.
-   * @param createdByUserId - When set, only customers registered by this user; omit for registration_admin (all).
+   * Recovery candidates: customers with a package and no policy, split by whether any
+   * M-Pesa report item matches normalized idNumber === accountNumber.
+   *
+   * Inverted path (no full paid-item table scan): customers without policies first,
+   * then payments only for those account numbers; package/policy lookups are batched.
    */
-  async getCustomersWithoutPoliciesWithPayments(
+  async getRecoveryCustomers(
     _correlationId: string,
     createdByUserId?: string
-  ): Promise<
-    Array<{
+  ): Promise<{
+    withPayments: Array<{
       id: string;
       fullName: string;
       idNumber: string;
@@ -2133,74 +2135,32 @@ export class PolicyService {
       earliestPaymentDate: Date;
       registeredAt: Date;
       registeredByDisplayName: string | null;
-    }>
-  > {
-    const payments = await this.prismaService.mpesaPaymentReportItem.findMany({
+    }>;
+    withoutPayments: Array<{
+      id: string;
+      fullName: string;
+      idNumber: string;
+      packageId: number;
+      packageName: string;
+      payments: [];
+      earliestPaymentDate: null;
+      registeredAt: Date;
+      registeredByDisplayName: string | null;
+    }>;
+  }> {
+    type PaymentRow = {
+      id: string;
+      transactionReference: string;
+      paidIn: number;
+      completionTime: Date;
+      accountNumber: string | null;
+    };
+
+    const customers = await this.prismaService.customer.findMany({
       where: {
-        accountNumber: { not: null },
-        paidIn: { gt: 0 },
+        ...(createdByUserId ? { createdBy: createdByUserId } : {}),
+        policies: { none: {} },
       },
-      select: {
-        id: true,
-        transactionReference: true,
-        paidIn: true,
-        completionTime: true,
-        accountNumber: true,
-      },
-      orderBy: { completionTime: 'asc' },
-    });
-
-    const customersByAccountNumber = new Map<
-      string,
-      Array<{
-        id: string;
-        transactionReference: string;
-        paidIn: number;
-        completionTime: Date;
-        accountNumber: string | null;
-      }>
-    >();
-
-    for (const p of payments) {
-      if (p.transactionReference == null || p.completionTime == null) continue;
-      const accountNum = this.normalizeAccountNumber(p.accountNumber);
-      if (!accountNum) continue;
-      const existing = customersByAccountNumber.get(accountNum) ?? [];
-      // Deduplicate by transactionReference: keep first record only (payments already ordered by completionTime asc)
-      if (existing.some((x) => x.transactionReference === p.transactionReference)) {
-        continue;
-      }
-      existing.push({
-        id: p.id,
-        transactionReference: p.transactionReference,
-        paidIn: Number(p.paidIn),
-        completionTime: p.completionTime,
-        accountNumber: p.accountNumber,
-      });
-      customersByAccountNumber.set(accountNum, existing);
-    }
-
-    const customersWithoutPolicy: Array<{
-      id: string;
-      fullName: string;
-      idNumber: string;
-      packageId: number;
-      packageName: string;
-      payments: Array<{
-        id: string;
-        transactionReference: string;
-        paidIn: number;
-        completionTime: Date;
-        accountNumber: string | null;
-      }>;
-      earliestPaymentDate: Date;
-      registeredAt: Date;
-      createdBy: string | null;
-      registeredByDisplayName: string | null;
-    }> = [];
-
-    const allCustomers = await this.prismaService.customer.findMany({
-      where: createdByUserId ? { createdBy: createdByUserId } : undefined,
       select: {
         id: true,
         firstName: true,
@@ -2212,175 +2172,189 @@ export class PolicyService {
       },
     });
 
-    for (const customer of allCustomers) {
-      const idNum = this.normalizeAccountNumber(customer.idNumber);
-      if (!idNum) continue;
+    if (customers.length === 0) {
+      return { withPayments: [], withoutPayments: [] };
+    }
 
-      const customerPayments = customersByAccountNumber.get(idNum);
-      if (!customerPayments || customerPayments.length === 0) continue;
-
-      const hasPolicy = await this.prismaService.policy.findFirst({
-        where: { customerId: customer.id },
-        select: { id: true },
-      });
-      if (hasPolicy) continue;
-
-      const psc = await this.prismaService.packageSchemeCustomer.findFirst({
-        where: { customerId: customer.id },
-        include: {
-          packageScheme: {
-            include: {
-              package: { select: { id: true, name: true } },
-            },
+    const customerIds = customers.map((c) => c.id);
+    const packageLinks = await this.prismaService.packageSchemeCustomer.findMany({
+      where: { customerId: { in: customerIds } },
+      include: {
+        packageScheme: {
+          include: {
+            package: { select: { id: true, name: true } },
           },
         },
-      });
-
-      if (!psc?.packageScheme?.package) continue;
-
-      const fullName = [customer.firstName, customer.middleName, customer.lastName]
-        .filter(Boolean)
-        .join(' ');
-      const earliestPaymentDate = customerPayments[0].completionTime;
-
-      customersWithoutPolicy.push({
-        id: customer.id,
-        fullName,
-        idNumber: maskIdNumberOrEmpty(customer.idNumber),
-        packageId: psc.packageScheme.package.id,
-        packageName: psc.packageScheme.package.name,
-        payments: customerPayments,
-        earliestPaymentDate,
-        registeredAt: customer.createdAt,
-        createdBy: customer.createdBy,
-        registeredByDisplayName: null,
+      },
+    });
+    const packageByCustomerId = new Map<
+      string,
+      { packageId: number; packageName: string }
+    >();
+    for (const link of packageLinks) {
+      const pkg = link.packageScheme?.package;
+      if (!pkg || packageByCustomerId.has(link.customerId)) continue;
+      packageByCustomerId.set(link.customerId, {
+        packageId: pkg.id,
+        packageName: pkg.name,
       });
     }
 
+    const candidates = customers.filter((c) => packageByCustomerId.has(c.id));
+    if (candidates.length === 0) {
+      return { withPayments: [], withoutPayments: [] };
+    }
+
+    const normalizedIdNumbers = [
+      ...new Set(
+        candidates
+          .map((c) => this.normalizeAccountNumber(c.idNumber))
+          .filter((n): n is string => !!n)
+      ),
+    ];
+
+    const paymentsByAccount = new Map<string, PaymentRow[]>();
+    if (normalizedIdNumbers.length > 0) {
+      const paymentRows = await this.prismaService.$queryRaw<
+        Array<{
+          id: string;
+          transactionReference: string | null;
+          paidIn: Prisma.Decimal | number;
+          completionTime: Date | null;
+          accountNumber: string | null;
+        }>
+      >`
+        SELECT id, "transactionReference", "paidIn", "completionTime", "accountNumber"
+        FROM mpesa_payment_report_items
+        WHERE "paidIn" > 0
+          AND "transactionReference" IS NOT NULL
+          AND "completionTime" IS NOT NULL
+          AND "accountNumber" IS NOT NULL
+          AND REPLACE(TRIM(COALESCE("accountNumber", '')), ' ', '') IN (${Prisma.join(normalizedIdNumbers)})
+        ORDER BY "completionTime" ASC
+      `;
+
+      for (const p of paymentRows) {
+        if (p.transactionReference == null || p.completionTime == null) continue;
+        const accountNum = this.normalizeAccountNumber(p.accountNumber);
+        if (!accountNum) continue;
+        const existing = paymentsByAccount.get(accountNum) ?? [];
+        if (existing.some((x) => x.transactionReference === p.transactionReference)) {
+          continue;
+        }
+        existing.push({
+          id: p.id,
+          transactionReference: p.transactionReference,
+          paidIn: Number(p.paidIn),
+          completionTime: p.completionTime,
+          accountNumber: p.accountNumber,
+        });
+        paymentsByAccount.set(accountNum, existing);
+      }
+    }
+
+    const withPaymentsDraft: Array<{
+      id: string;
+      fullName: string;
+      idNumber: string;
+      packageId: number;
+      packageName: string;
+      payments: PaymentRow[];
+      earliestPaymentDate: Date;
+      registeredAt: Date;
+      createdBy: string | null;
+    }> = [];
+    const withoutPaymentsDraft: Array<{
+      id: string;
+      fullName: string;
+      idNumber: string;
+      packageId: number;
+      packageName: string;
+      payments: [];
+      earliestPaymentDate: null;
+      registeredAt: Date;
+      createdBy: string | null;
+    }> = [];
+
+    for (const customer of candidates) {
+      const pkg = packageByCustomerId.get(customer.id)!;
+      const idNum = this.normalizeAccountNumber(customer.idNumber);
+      const fullName = [customer.firstName, customer.middleName, customer.lastName]
+        .filter(Boolean)
+        .join(' ');
+      const customerPayments = idNum ? paymentsByAccount.get(idNum) : undefined;
+
+      if (customerPayments && customerPayments.length > 0) {
+        withPaymentsDraft.push({
+          id: customer.id,
+          fullName,
+          idNumber: maskIdNumberOrEmpty(customer.idNumber),
+          packageId: pkg.packageId,
+          packageName: pkg.packageName,
+          payments: customerPayments,
+          earliestPaymentDate: customerPayments[0].completionTime,
+          registeredAt: customer.createdAt,
+          createdBy: customer.createdBy,
+        });
+      } else {
+        withoutPaymentsDraft.push({
+          id: customer.id,
+          fullName,
+          idNumber: maskIdNumberOrEmpty(customer.idNumber),
+          packageId: pkg.packageId,
+          packageName: pkg.packageName,
+          payments: [],
+          earliestPaymentDate: null,
+          registeredAt: customer.createdAt,
+          createdBy: customer.createdBy,
+        });
+      }
+    }
+
     const displayNames = await this.resolveRegisteredByDisplayNames(
-      customersWithoutPolicy.map((c) => c.createdBy).filter((id): id is string => !!id)
+      [...withPaymentsDraft, ...withoutPaymentsDraft]
+        .map((c) => c.createdBy)
+        .filter((id): id is string => !!id)
     );
-    return customersWithoutPolicy.map(({ createdBy, ...rest }) => ({
-      ...rest,
-      registeredByDisplayName: createdBy ? displayNames.get(createdBy) ?? null : null,
-    }));
+
+    return {
+      withPayments: withPaymentsDraft.map(({ createdBy, ...rest }) => ({
+        ...rest,
+        registeredByDisplayName: createdBy ? displayNames.get(createdBy) ?? null : null,
+      })),
+      withoutPayments: withoutPaymentsDraft.map(({ createdBy, ...rest }) => ({
+        ...rest,
+        registeredByDisplayName: createdBy ? displayNames.get(createdBy) ?? null : null,
+      })),
+    };
   }
 
   /**
-   * Get customers with no policy and no M-Pesa payments (accountNumber matching idNumber).
-   * Used for recovery: create policy record only (PENDING_ACTIVATION); activation on first payment.
-   * @param createdByUserId - When set, only customers registered by this user; omit for registration_admin (all).
+   * @deprecated Prefer getRecoveryCustomers; kept for legacy single-list callers.
+   */
+  async getCustomersWithoutPoliciesWithPayments(
+    correlationId: string,
+    createdByUserId?: string
+  ) {
+    const { withPayments } = await this.getRecoveryCustomers(
+      correlationId,
+      createdByUserId
+    );
+    return withPayments;
+  }
+
+  /**
+   * @deprecated Prefer getRecoveryCustomers; kept for legacy single-list callers.
    */
   async getCustomersWithoutPolicyAndWithoutPayments(
-    _correlationId: string,
+    correlationId: string,
     createdByUserId?: string
-  ): Promise<
-    Array<{
-      id: string;
-      fullName: string;
-      idNumber: string;
-      packageId: number;
-      packageName: string;
-      payments: Array<{
-        id: string;
-        transactionReference: string;
-        paidIn: number;
-        completionTime: Date;
-        accountNumber: string | null;
-      }>;
-      earliestPaymentDate: Date | null;
-      registeredAt: Date;
-      registeredByDisplayName: string | null;
-    }>
-  > {
-    const payments = await this.prismaService.mpesaPaymentReportItem.findMany({
-      where: {
-        accountNumber: { not: null },
-        paidIn: { gt: 0 },
-      },
-      select: {
-        accountNumber: true,
-      },
-    });
-    const accountNumbersWithPayments = new Set<string>();
-    for (const p of payments) {
-      const accountNum = this.normalizeAccountNumber(p.accountNumber);
-      if (accountNum) accountNumbersWithPayments.add(accountNum);
-    }
-
-    const allCustomers = await this.prismaService.customer.findMany({
-      where: createdByUserId ? { createdBy: createdByUserId } : undefined,
-      select: {
-        id: true,
-        firstName: true,
-        middleName: true,
-        lastName: true,
-        idNumber: true,
-        createdAt: true,
-        createdBy: true,
-      },
-    });
-
-    const result: Array<{
-      id: string;
-      fullName: string;
-      idNumber: string;
-      packageId: number;
-      packageName: string;
-      payments: Array<never>;
-      earliestPaymentDate: Date | null;
-      registeredAt: Date;
-      createdBy: string | null;
-      registeredByDisplayName: string | null;
-    }> = [];
-
-    for (const customer of allCustomers) {
-      const idNum = this.normalizeAccountNumber(customer.idNumber);
-      if (!idNum) continue;
-      if (accountNumbersWithPayments.has(idNum)) continue;
-
-      const hasPolicy = await this.prismaService.policy.findFirst({
-        where: { customerId: customer.id },
-        select: { id: true },
-      });
-      if (hasPolicy) continue;
-
-      const psc = await this.prismaService.packageSchemeCustomer.findFirst({
-        where: { customerId: customer.id },
-        include: {
-          packageScheme: {
-            include: {
-              package: { select: { id: true, name: true } },
-            },
-          },
-        },
-      });
-      if (!psc?.packageScheme?.package) continue;
-
-      const fullName = [customer.firstName, customer.middleName, customer.lastName]
-        .filter(Boolean)
-        .join(' ');
-      result.push({
-        id: customer.id,
-        fullName,
-        idNumber: maskIdNumberOrEmpty(customer.idNumber),
-        packageId: psc.packageScheme.package.id,
-        packageName: psc.packageScheme.package.name,
-        payments: [],
-        earliestPaymentDate: null,
-        registeredAt: customer.createdAt,
-        createdBy: customer.createdBy,
-        registeredByDisplayName: null,
-      });
-    }
-
-    const displayNames = await this.resolveRegisteredByDisplayNames(
-      result.map((c) => c.createdBy).filter((id): id is string => !!id)
+  ) {
+    const { withoutPayments } = await this.getRecoveryCustomers(
+      correlationId,
+      createdByUserId
     );
-    return result.map(({ createdBy, ...rest }) => ({
-      ...rest,
-      registeredByDisplayName: createdBy ? displayNames.get(createdBy) ?? null : null,
-    }));
+    return withoutPayments;
   }
 
   /**

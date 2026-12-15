@@ -2735,16 +2735,19 @@ export interface CreatePolicyFromRecoveryRequest {
   customDays?: number
 }
 
-export async function getCustomersWithoutPolicies(): Promise<{ customers: RecoveryCustomer[] }> {
+export async function getRecoveryCustomers(): Promise<{
+  withPayments: RecoveryCustomer[]
+  withoutPayments: RecoveryCustomer[]
+}> {
   const token = await getSupabaseToken()
   const response = await fetch(
-    `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/recovery/customers-without-policies`,
+    `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/recovery/customers`,
     {
       method: 'GET',
       headers: {
-        'Authorization': `Bearer ${token}`,
-        'x-correlation-id': `recovery-${Date.now()}`
-      }
+        Authorization: `Bearer ${token}`,
+        'x-correlation-id': `recovery-${Date.now()}`,
+      },
     }
   )
   if (!response.ok) {
@@ -2754,25 +2757,18 @@ export async function getCustomersWithoutPolicies(): Promise<{ customers: Recove
   return response.json()
 }
 
+/** @deprecated Prefer getRecoveryCustomers */
+export async function getCustomersWithoutPolicies(): Promise<{ customers: RecoveryCustomer[] }> {
+  const data = await getRecoveryCustomers()
+  return { customers: data.withPayments }
+}
+
+/** @deprecated Prefer getRecoveryCustomers */
 export async function getCustomersWithoutPolicyNoPayments(): Promise<{
   customers: RecoveryCustomer[]
 }> {
-  const token = await getSupabaseToken()
-  const response = await fetch(
-    `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/recovery/customers-without-policy-no-payments`,
-    {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'x-correlation-id': `recovery-no-payments-${Date.now()}`
-      }
-    }
-  )
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    throw new Error(err?.error?.message ?? `Failed to fetch: ${response.statusText}`)
-  }
-  return response.json()
+  const data = await getRecoveryCustomers()
+  return { customers: data.withoutPayments }
 }
 
 export async function createPolicyFromRecovery(
