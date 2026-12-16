@@ -135,3 +135,6 @@ apps/api/storage/messaging-attachments/
 
 # fly secrets backup
 fly-secrets-backup/
+
+# Production migration export (customer data, password hashes, storage files, service role keys)
+/production-export/
