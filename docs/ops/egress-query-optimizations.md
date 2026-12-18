@@ -28,7 +28,7 @@ Come back here before declaring egress wins or tuning the next fix based on “f
 | [EO-002](#eo-002-messaging-outbox-5s-poll) | ~12.7 `messaging_deliveries` claim polls / min while idle | Deployed — **prod verified** |
 | [EO-003](#eo-003-wake-miss-visibility) | Silent ~60s SMS/email lag if wake fails | Deployed with EO-002 — **prod verified (healthy path)** |
 | [EO-004](#eo-004-lct-member-sync-targets-full-table-reads-next) | Repeated near-full `lct_member_sync_targets` pulls | Deployed — paginate `/admin/lct-exports` |
-| [EO-005](#eo-005-mpesa-report-item-bulk-reads) | Wide / unpaged `mpesa_payment_report_items` + recovery scans | **Recovery Phase 1** in progress; other M-Pesa paths later |
+| [EO-005](#eo-005-mpesa-report-item-bulk-reads) | Wide / unpaged `mpesa_payment_report_items` + recovery scans | Recovery Phase 1 done; **statement match** shipping; `messageBlob` / remap LIMIT later |
 | EO-006 (sketch) | Slow `policy_payments` SELECTs; scheme N+1 chatty reads | Later |
 
 ---
@@ -93,7 +93,13 @@ Revert pagination API/UI to prior unbounded `findMany` only if admin export beco
 
 **Deferred (Phase 2):** periodic materializer + heartbeat — only if egress still painful after Phase 1.
 
-**Still open under EO-005:** statement upload / `messageBlob` / remap LIMIT (separate follow-ups).
+### EO-005 statement upload match
+
+**Challenge:** Each statement row did its own `findFirst` by transaction reference. After saving, matching loaded **every** policy with a `paymentAcNumber`, then matched in memory.
+
+**Fix:** Batch existing-reference lookups (chunks of 500). Look up policies only where normalized `paymentAcNumber` is on this statement (`REPLACE(TRIM(...))`). Matching rule unchanged: account number → policy payment account, not customer ID number. `messageBlob` and remap queries were not changed.
+
+**Still open under EO-005:** upload details `messageBlob` select; remap list without `LIMIT`.
 
 #### Accuracy verification baseline (prod UI, 15 Dec 2026)
 
