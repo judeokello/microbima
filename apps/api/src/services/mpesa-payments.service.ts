@@ -2,7 +2,7 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SupabaseService } from './supabase.service';
-import { MpesaStatementReasonType, MpesaPaymentSource, PolicyStatus, PaymentStatus } from '@prisma/client';
+import { MpesaStatementReasonType, MpesaPaymentSource, PolicyStatus, PaymentStatus, Prisma } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import { writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
@@ -547,13 +547,15 @@ export class MpesaPaymentsService {
     // Collect IDs of existing items (IPN or STATEMENT) for policy payment processing
     const existingItemIds: string[] = [];
 
-    // Process each transaction to check for existing records (IPN or STATEMENT)
+    // One lookup per chunk of transaction references, instead of one query per statement row.
+    const existingByReference = await this.findExistingItemsByTransactionReference(
+      transactions.map((t) => t.transactionReference),
+      correlationId
+    );
+
     for (const transaction of transactions) {
       try {
-        const existingRecord = await this.prismaService.mpesaPaymentReportItem.findFirst({
-          where: { transactionReference: transaction.transactionReference },
-          select: { id: true, source: true },
-        });
+        const existingRecord = existingByReference.get(transaction.transactionReference);
 
         if (existingRecord) {
           existingItemIds.push(existingRecord.id);
@@ -579,7 +581,7 @@ export class MpesaPaymentsService {
             );
           }
         } else {
-          // No IPN record - create statement record (gap filled)
+          // No existing record - create statement record (gap filled)
           itemsToCreate.push({
             transactionReference: transaction.transactionReference,
             completionTime: transaction.completionTime,
@@ -761,6 +763,88 @@ export class MpesaPaymentsService {
     return value.trim().replace(/\s/g, '');
   }
 
+  private chunkValues<T>(values: T[], size: number): T[][] {
+    const chunks: T[][] = [];
+    for (let i = 0; i < values.length; i += size) {
+      chunks.push(values.slice(i, i + size));
+    }
+    return chunks;
+  }
+
+  /**
+   * Existing IPN/statement rows keyed by transaction reference.
+   * If more than one row shares a reference, the first row returned is kept,
+   * matching the previous findFirst behavior.
+   */
+  private async findExistingItemsByTransactionReference(
+    references: Array<string | null | undefined>,
+    correlationId: string
+  ): Promise<Map<string, { id: string; source: MpesaPaymentSource }>> {
+    const uniqueRefs = [...new Set(references.filter((ref): ref is string => !!ref))];
+    const existingByReference = new Map<string, { id: string; source: MpesaPaymentSource }>();
+    if (uniqueRefs.length === 0) return existingByReference;
+
+    try {
+      for (const chunk of this.chunkValues(uniqueRefs, 500)) {
+        const rows = await this.prismaService.mpesaPaymentReportItem.findMany({
+          where: { transactionReference: { in: chunk } },
+          select: { id: true, source: true, transactionReference: true },
+        });
+        for (const row of rows) {
+          if (!row.transactionReference || existingByReference.has(row.transactionReference)) {
+            continue;
+          }
+          existingByReference.set(row.transactionReference, {
+            id: row.id,
+            source: row.source,
+          });
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        JSON.stringify({
+          event: 'STATEMENT_UPLOAD_DEDUPLICATION_LOOKUP_ERROR',
+          correlationId,
+          referenceCount: uniqueRefs.length,
+          error: error instanceof Error ? error.message : 'Unknown error',
+          timestamp: new Date().toISOString(),
+        })
+      );
+      throw error;
+    }
+
+    return existingByReference;
+  }
+
+  /**
+   * Policies whose paymentAcNumber matches one of the statement accounts after
+   * trim + space removal. Does not load the full policy account list.
+   */
+  private async findPoliciesByNormalizedPaymentAccounts(
+    normalizedAccounts: string[]
+  ): Promise<Map<string, { id: string; status: string }>> {
+    const policyByAccount = new Map<string, { id: string; status: string }>();
+    const accounts = [...new Set(normalizedAccounts.filter(Boolean))];
+    if (accounts.length === 0) return policyByAccount;
+
+    for (const chunk of this.chunkValues(accounts, 500)) {
+      const policies = await this.prismaService.$queryRaw<
+        Array<{ id: string; status: string; paymentAcNumber: string | null }>
+      >`
+        SELECT id, status::text AS status, "paymentAcNumber"
+        FROM policies
+        WHERE "paymentAcNumber" IS NOT NULL
+          AND REPLACE(TRIM("paymentAcNumber"), ' ', '') IN (${Prisma.join(chunk)})
+      `;
+      for (const policy of policies) {
+        const norm = this.normalizeAccountNumber(policy.paymentAcNumber);
+        if (norm) policyByAccount.set(norm, { id: policy.id, status: policy.status });
+      }
+    }
+
+    return policyByAccount;
+  }
+
   /**
    * Process MpesaPaymentReportItems (IPN or STATEMENT) into policy_payments.
    * Groups items by accountNumber for efficient policy lookups, matches policies by paymentAcNumber,
@@ -814,24 +898,10 @@ export class MpesaPaymentsService {
       byAccount.get(norm)!.push(item);
     }
 
-    // Batch-fetch policies by paymentAcNumber (accountNumber == paymentAcNumber)
-    const _accountNumbers = Array.from(byAccount.keys());
-    const policies = await this.prismaService.policy.findMany({
-      where: {
-        paymentAcNumber: { not: null },
-      },
-      select: {
-        id: true,
-        status: true,
-        paymentAcNumber: true,
-      },
-    });
-
-    const policyByAccount = new Map<string, { id: string; status: string }>();
-    for (const p of policies) {
-      const norm = this.normalizeAccountNumber(p.paymentAcNumber);
-      if (norm) policyByAccount.set(norm, { id: p.id, status: p.status });
-    }
+    // Look up only policies whose normalized payment account appears on this statement.
+    const policyByAccount = await this.findPoliciesByNormalizedPaymentAccounts(
+      Array.from(byAccount.keys())
+    );
 
     // Check which transactionReferences already exist in policy_payments (only non-null refs)
     const refs = items.map((i) => i.transactionReference).filter((r): r is string => r != null);
