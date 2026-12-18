@@ -70,7 +70,7 @@ describe('MpesaPaymentsService statement match', () => {
         policyPayment: {
           create: jest.fn().mockResolvedValue({ id: 99 }),
         },
-        mpesaPaymentReportItem: { update: jest.fn() },
+        mpesaPaymentReportItem: { update: jest.fn(), updateMany: jest.fn() },
       })
     );
 

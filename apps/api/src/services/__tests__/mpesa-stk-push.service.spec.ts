@@ -50,6 +50,7 @@ describe('MpesaStkPushService', () => {
       findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     policyPayment: {
       findFirst: jest.fn(),
@@ -543,6 +544,13 @@ describe('MpesaStkPushService', () => {
       expect(prismaService.mpesaPaymentReportItem.update).toHaveBeenCalledWith({
         where: { id: 'payment-report-id' },
         data: { mpesaStkPushRequestId: stkPushRequestId },
+      });
+      expect(prismaService.mpesaPaymentReportItem.updateMany).toHaveBeenCalledWith({
+        where: {
+          transactionReference: 'RKTQDM7W6S',
+          OR: [{ isMapped: false }, { isProcessed: false }],
+        },
+        data: { isMapped: true, isProcessed: true },
       });
     });
 

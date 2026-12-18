@@ -29,6 +29,7 @@ describe('MpesaIpnService', () => {
       findUniqueOrThrow: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     mpesaStkPushRequest: {
       findFirst: jest.fn(),
@@ -173,6 +174,13 @@ describe('MpesaIpnService', () => {
       expect(prismaService.policyPayment.update).toHaveBeenCalled();
       expect(prismaService.mpesaPaymentReportItem.create).not.toHaveBeenCalled();
       expect(prismaService.policyPayment.create).not.toHaveBeenCalled();
+      expect(prismaService.mpesaPaymentReportItem.updateMany).toHaveBeenCalledWith({
+        where: {
+          transactionReference: 'RKTQDM7W6S',
+          OR: [{ isMapped: false }, { isProcessed: false }],
+        },
+        data: { isMapped: true, isProcessed: true },
+      });
     });
 
     it('should link IPN to STK Push request when match found', async () => {
