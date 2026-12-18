@@ -15,6 +15,7 @@ import { PaymentMessagingService } from '../modules/messaging/payment-messaging.
 import { MessagingService } from '../modules/messaging/messaging.service';
 import { SystemSettingsService } from '../modules/messaging/settings/system-settings.service';
 import { notDetachedPaymentWhere } from '../utils/policy-payment-filters';
+import { markReportItemsMappedIfPaymentExists } from '../utils/mpesa-report-item-flags.util';
 import { formatSmsAmount } from '../utils/sms-format.util';
 
 /** Result of processing statement items into policy payments */
@@ -927,11 +928,8 @@ export class MpesaPaymentsService {
         try {
           if (existingRefs.has(txRef)) {
             result.policyPaymentsSkippedAlreadyExist++;
+            await markReportItemsMappedIfPaymentExists(this.prismaService, txRef);
             if (!item.isProcessed || !item.isMapped) {
-              await this.prismaService.mpesaPaymentReportItem.update({
-                where: { id: item.id },
-                data: { isProcessed: true, isMapped: true },
-              });
               result.itemsUpdatedAsProcessed++;
             }
             continue;
@@ -955,6 +953,13 @@ export class MpesaPaymentsService {
 
             await tx.mpesaPaymentReportItem.update({
               where: { id: item.id },
+              data: { isProcessed: true, isMapped: true },
+            });
+            await tx.mpesaPaymentReportItem.updateMany({
+              where: {
+                transactionReference: txRef,
+                OR: [{ isMapped: false }, { isProcessed: false }],
+              },
               data: { isProcessed: true, isMapped: true },
             });
 

@@ -5,6 +5,7 @@ import { PolicyLifecycleService } from './policy-lifecycle.service';
 import { PaymentMessagingService } from '../modules/messaging/payment-messaging.service';
 import { MpesaIpnPayloadDto, MpesaIpnResponseDto } from '../dto/mpesa-ipn/mpesa-ipn.dto';
 import { normalizeMsisdnOrReturnRaw } from '../utils/phone-number.util';
+import { markReportItemsMappedIfPaymentExists } from '../utils/mpesa-report-item-flags.util';
 import {
   MpesaStatementReasonType,
   MpesaPaymentSource,
@@ -119,6 +120,7 @@ export class MpesaIpnService {
           reasonType,
           correlationId
         );
+        await markReportItemsMappedIfPaymentExists(this.prismaService, payload.TransID);
 
         const processingTime = Date.now() - startTime;
 
@@ -400,6 +402,7 @@ export class MpesaIpnService {
             where: { id: ipnRecord.id },
             data: { isMapped: true },
           });
+          await markReportItemsMappedIfPaymentExists(this.prismaService, payload.TransID);
         }
       } else {
         if (existingPolicyPayment) {
@@ -408,6 +411,7 @@ export class MpesaIpnService {
             where: { id: ipnRecord.id },
             data: { isMapped: true },
           });
+          await markReportItemsMappedIfPaymentExists(this.prismaService, payload.TransID);
         }
 
         this.logger.log(

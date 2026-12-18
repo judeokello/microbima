@@ -16,6 +16,7 @@ import {
   MpesaCallbackResponseDto,
 } from '../dto/mpesa-stk-push/mpesa-stk-push.dto';
 import { normalizePhoneNumber } from '../utils/phone-number.util';
+import { markReportItemsMappedIfPaymentExists } from '../utils/mpesa-report-item-flags.util';
 import { MpesaStkPushStatus, MpesaPaymentSource } from '@prisma/client';
 import { ValidationException } from '../exceptions/validation.exception';
 import { ErrorCodes } from '../enums/error-codes.enum';
@@ -704,6 +705,7 @@ export class MpesaStkPushService implements OnModuleInit {
         });
       }
 
+      await markReportItemsMappedIfPaymentExists(this.prismaService, mpesaReceiptNumber);
       return;
     }
 
@@ -779,6 +781,7 @@ export class MpesaStkPushService implements OnModuleInit {
         })
       );
 
+      await markReportItemsMappedIfPaymentExists(this.prismaService, mpesaReceiptNumber);
       return;
     }
 
@@ -931,6 +934,8 @@ export class MpesaStkPushService implements OnModuleInit {
         })
       );
     }
+
+    await markReportItemsMappedIfPaymentExists(this.prismaService, mpesaReceiptNumber);
 
     this.logger.log(
       JSON.stringify({
