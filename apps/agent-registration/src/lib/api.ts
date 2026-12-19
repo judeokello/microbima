@@ -18,6 +18,7 @@ export interface BrandAmbassador {
   userId: string
   displayName?: string
   phoneNumber?: string
+  email?: string | null
   perRegistrationRateCents?: number
   isActive: boolean
   isStaff: boolean
@@ -27,6 +28,7 @@ export interface BrandAmbassador {
   updatedAt?: string
   lastSignInAt?: string | null
   isOnline?: boolean
+  mfaEnrolled?: boolean
   customersRegistered?: number
   partner?: {
     id: number
@@ -439,7 +441,7 @@ export async function getBrandAmbassadorRoles(id: string): Promise<string[]> {
   }
 }
 
-export async function checkBrandAmbassadorActiveStatus(userId: string): Promise<{ isActive: boolean; exists: boolean }> {
+export async function checkBrandAmbassadorActiveStatus(userId: string): Promise<{ isActive: boolean; exists: boolean; isStaff: boolean }> {
   try {
     const token = await getSupabaseToken()
 
@@ -456,7 +458,7 @@ export async function checkBrandAmbassadorActiveStatus(userId: string): Promise<
     if (!response.ok) {
       // If 404 or 401, treat as inactive
       if (response.status === 404 || response.status === 401) {
-        return { isActive: false, exists: false }
+        return { isActive: false, exists: false, isStaff: false }
       }
 
       try {
@@ -469,12 +471,40 @@ export async function checkBrandAmbassadorActiveStatus(userId: string): Promise<
     }
 
     const data = await response.json()
-    return { isActive: data.isActive ?? false, exists: data.exists ?? false }
+    return { isActive: data.isActive ?? false, exists: data.exists ?? false, isStaff: data.isStaff === true }
   } catch (error) {
     console.error('Error checking brand ambassador status:', error)
     // Re-throw to let the hook handle it
     throw error
   }
+}
+
+export async function resetBrandAmbassadorMfa(id: string): Promise<boolean> {
+  const token = await getSupabaseToken()
+
+  const response = await fetch(
+    `${process.env.NEXT_PUBLIC_INTERNAL_API_BASE_URL}/internal/partner-management/brand-ambassadors/${id}/mfa/reset`,
+    {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'x-correlation-id': `ba-mfa-reset-${Date.now()}`
+      }
+    }
+  )
+
+  if (!response.ok) {
+    let errorMessage = `Failed to reset authenticator: ${response.statusText}`
+    try {
+      const errorData = await response.json()
+      errorMessage = errorData.error?.details?.message ?? errorData.error?.message ?? errorMessage
+    } catch {
+      // keep statusText fallback when body is not JSON
+    }
+    throw new Error(errorMessage)
+  }
+
+  return true
 }
 
 export async function updateBrandAmbassadorPassword(id: string, password: string): Promise<boolean> {

@@ -686,6 +686,7 @@ export class PartnerManagementService {
       updatedAt: Date;
       lastSignInAt: Date | null;
       isOnline: boolean;
+      mfaEnrolled: boolean;
       customersRegistered: number;
       partner?: {
         id: number;
@@ -761,6 +762,7 @@ export class PartnerManagementService {
             phoneNumber: ba.phoneNumber
               ? (tryToNationalPhoneNumber(ba.phoneNumber) ?? ba.phoneNumber)
               : ba.phoneNumber,
+            email: presence?.email ?? null,
             perRegistrationRateCents: ba.perRegistrationRateCents,
             isActive: ba.isActive,
             isStaff: ba.isStaff,
@@ -769,6 +771,7 @@ export class PartnerManagementService {
             updatedAt: ba.updatedAt,
             lastSignInAt: presence?.lastSignInAt ?? null,
             isOnline: presence?.isOnline ?? false,
+            mfaEnrolled: presence?.mfaEnrolled ?? false,
             customersRegistered: registrationCounts.get(ba.userId) ?? 0,
             partner: ba.partner,
           };
@@ -830,10 +833,10 @@ export class PartnerManagementService {
   private async getAuthPresenceForUserIds(
     userIds: string[],
     correlationId: string,
-  ): Promise<Map<string, { lastSignInAt: Date | null; isOnline: boolean }>> {
-    const result = new Map<string, { lastSignInAt: Date | null; isOnline: boolean }>();
+  ): Promise<Map<string, { lastSignInAt: Date | null; isOnline: boolean; email: string | null; mfaEnrolled: boolean }>> {
+    const result = new Map<string, { lastSignInAt: Date | null; isOnline: boolean; email: string | null; mfaEnrolled: boolean }>();
     for (const id of userIds) {
-      result.set(id, { lastSignInAt: null, isOnline: false });
+      result.set(id, { lastSignInAt: null, isOnline: false, email: null, mfaEnrolled: false });
     }
     if (userIds.length === 0) {
       return result;
@@ -844,15 +847,16 @@ export class PartnerManagementService {
 
     try {
       const lastSignInRows = await this.prismaService.$queryRaw<
-        Array<{ id: string; last_sign_in_at: Date | null }>
+        Array<{ id: string; last_sign_in_at: Date | null; email: string | null }>
       >`
-        SELECT id::text AS id, last_sign_in_at
+        SELECT id::text AS id, last_sign_in_at, email
         FROM auth.users
         WHERE id IN (${uuidListForUsers})
       `;
       for (const row of lastSignInRows) {
-        const current = result.get(row.id) ?? { lastSignInAt: null, isOnline: false };
+        const current = result.get(row.id) ?? { lastSignInAt: null, isOnline: false, email: null, mfaEnrolled: false };
         current.lastSignInAt = row.last_sign_in_at;
+        current.email = row.email;
         result.set(row.id, current);
       }
     } catch (error) {
@@ -875,13 +879,32 @@ export class PartnerManagementService {
           AND (s.not_after IS NULL OR s.not_after > NOW())
       `;
       for (const row of onlineRows) {
-        const current = result.get(row.user_id) ?? { lastSignInAt: null, isOnline: false };
+        const current = result.get(row.user_id) ?? { lastSignInAt: null, isOnline: false, email: null, mfaEnrolled: false };
         current.isOnline = true;
         result.set(row.user_id, current);
       }
     } catch (error) {
       this.logger.warn(
         `[${correlationId}] Failed to load online sessions for BAs: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+
+    try {
+      const mfaRows = await this.prismaService.$queryRaw<Array<{ user_id: string }>>`
+        SELECT DISTINCT user_id::text AS user_id
+        FROM auth.mfa_factors
+        WHERE user_id IN (${uuidListForUsers})
+          AND status = 'verified'
+          AND factor_type = 'totp'
+      `;
+      for (const row of mfaRows) {
+        const current = result.get(row.user_id) ?? { lastSignInAt: null, isOnline: false, email: null, mfaEnrolled: false };
+        current.mfaEnrolled = true;
+        result.set(row.user_id, current);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `[${correlationId}] Failed to load MFA enrollment for BAs: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
 
@@ -993,7 +1016,7 @@ export class PartnerManagementService {
    * @param userId - Supabase User ID
    * @returns Brand Ambassador active status
    */
-  async checkBrandAmbassadorActiveStatus(userId: string): Promise<{ isActive: boolean; exists: boolean }> {
+  async checkBrandAmbassadorActiveStatus(userId: string): Promise<{ isActive: boolean; exists: boolean; isStaff: boolean }> {
     this.logger.log(`Checking Brand Ambassador active status for user: ${userId}`);
 
     const brandAmbassador = await this.prismaService.brandAmbassador.findFirst({
@@ -1002,16 +1025,17 @@ export class PartnerManagementService {
       },
       select: {
         isActive: true,
+        isStaff: true,
       },
     });
 
     if (!brandAmbassador) {
       this.logger.log(`Brand Ambassador not found for user: ${userId}`);
-      return { isActive: false, exists: false };
+      return { isActive: false, exists: false, isStaff: false };
     }
 
     this.logger.log(`Brand Ambassador status for user ${userId}: isActive=${brandAmbassador.isActive}`);
-    return { isActive: brandAmbassador.isActive, exists: true };
+    return { isActive: brandAmbassador.isActive, exists: true, isStaff: brandAmbassador.isStaff };
   }
 
   /**
@@ -1348,6 +1372,51 @@ export class PartnerManagementService {
 
     this.logger.log(`[${correlationId}] ✅ Password updated successfully for Brand Ambassador: ${baId}`);
     return { success: true };
+  }
+
+  /**
+   * Reset TOTP factors for a Brand Ambassador so they can enroll again.
+   */
+  async resetBrandAmbassadorMfa(
+    baId: string,
+    correlationId: string,
+    actorUserId?: string,
+  ): Promise<{ success: boolean; mfaEnrolled: boolean }> {
+    this.logger.log(`[${correlationId}] Resetting MFA for Brand Ambassador: ${baId}`);
+
+    const brandAmbassador = await this.prismaService.brandAmbassador.findUnique({
+      where: { id: baId },
+    });
+
+    if (!brandAmbassador) {
+      throw new NotFoundException(`Brand Ambassador with ID ${baId} not found`);
+    }
+
+    if (actorUserId) {
+      await this.assertCanManageBrandAmbassador(brandAmbassador.userId, actorUserId);
+    }
+
+    const admin = this.supabaseService.getClient().auth.admin;
+    const { data, error } = await admin.mfa.listFactors({ userId: brandAmbassador.userId });
+    if (error) {
+      this.logger.error(`[${correlationId}] Error listing MFA factors: ${error.message}`);
+      throw new BadRequestException(`Failed to list authenticator factors: ${error.message}`);
+    }
+
+    const factors = data?.factors ?? [];
+    for (const factor of factors) {
+      const { error: deleteError } = await admin.mfa.deleteFactor({
+        id: factor.id,
+        userId: brandAmbassador.userId,
+      });
+      if (deleteError) {
+        this.logger.error(`[${correlationId}] Error deleting MFA factor: ${deleteError.message}`);
+        throw new BadRequestException(`Failed to reset authenticator: ${deleteError.message}`);
+      }
+    }
+
+    this.logger.log(`[${correlationId}] ✅ MFA reset successfully for Brand Ambassador: ${baId}`);
+    return { success: true, mfaEnrolled: false };
   }
 
   /**

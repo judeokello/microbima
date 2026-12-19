@@ -10,8 +10,11 @@ import {
   HttpStatus,
   UsePipes,
   ValidationPipe,
-  Logger
+  Logger,
+  ForbiddenException,
+  Req,
 } from '@nestjs/common';
+import { Request } from 'express';
 import {
   ApiTags,
   ApiOperation,
@@ -37,6 +40,7 @@ import {
 import { CreateBrandAmbassadorFromExistingUserRequestDto } from '../../dto/partner-management/create-brand-ambassador-from-existing-user-request.dto';
 import { UpdateBrandAmbassadorRequestDto } from '../../dto/partner-management/update-brand-ambassador-request.dto';
 import { UpdateBrandAmbassadorPasswordRequestDto } from '../../dto/partner-management/update-brand-ambassador-password-request.dto';
+import { ErrorCodes } from '../../enums/error-codes.enum';
 
 /**
  * Internal Partner Management Controller
@@ -466,9 +470,11 @@ export class InternalPartnerManagementController {
               partnerId: { type: 'number', example: 1 },
               displayName: { type: 'string', example: 'John Doe' },
               phoneNumber: { type: 'string', example: '+254700000000' },
+              email: { type: 'string', example: 'agent@example.com', nullable: true },
               perRegistrationRateCents: { type: 'number', example: 500 },
               isActive: { type: 'boolean', example: true },
               isStaff: { type: 'boolean', example: false },
+              mfaEnrolled: { type: 'boolean', example: false },
               isBootstrapUser: { type: 'boolean', example: false },
               createdAt: { type: 'string', format: 'date-time' },
               updatedAt: { type: 'string', format: 'date-time' },
@@ -649,6 +655,7 @@ export class InternalPartnerManagementController {
       properties: {
         isActive: { type: 'boolean', example: true },
         exists: { type: 'boolean', example: true },
+        isStaff: { type: 'boolean', example: false },
       },
     },
   })
@@ -918,6 +925,63 @@ export class InternalPartnerManagementController {
       return result;
     } catch (error) {
       this.logger.error(`[${correlationId}] Error updating password: ${error instanceof Error ? error.message : 'Unknown error'}`, error instanceof Error ? error.stack : undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Reset Brand Ambassador TOTP factors
+   */
+  @Post('brand-ambassadors/:id/mfa/reset')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Reset Brand Ambassador authenticator',
+    description: 'Deletes enrolled TOTP factors so the staff user can set up 2FA again on next login.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Brand Ambassador ID',
+    type: 'string',
+    example: '123e4567-e89b-12d3-a456-426614174000',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Authenticator reset successfully',
+    schema: {
+      type: 'object',
+      properties: {
+        success: { type: 'boolean', example: true },
+        mfaEnrolled: { type: 'boolean', example: false },
+      },
+    },
+  })
+  async resetBrandAmbassadorMfa(
+    @Param('id') id: string,
+    @UserId() userId: string,
+    @CorrelationId() correlationId: string,
+    @Req() req: Request,
+  ) {
+    const roles = req.user?.roles ?? [];
+    if (!roles.map(String).includes('registration_admin')) {
+      throw new ForbiddenException({
+        error: {
+          code: ErrorCodes.INSUFFICIENT_PERMISSIONS,
+          message: 'Only registration admins can reset authenticator enrollment',
+        },
+      });
+    }
+
+    try {
+      this.logger.log(`[${correlationId}] Resetting MFA for Brand Ambassador: ${id}`);
+      const result = await this.partnerManagementService.resetBrandAmbassadorMfa(
+        id,
+        correlationId,
+        userId,
+      );
+      this.logger.log(`[${correlationId}] ✅ MFA reset successfully for Brand Ambassador: ${id}`);
+      return result;
+    } catch (error) {
+      this.logger.error(`[${correlationId}] Error resetting MFA: ${error instanceof Error ? error.message : 'Unknown error'}`, error instanceof Error ? error.stack : undefined);
       throw error;
     }
   }

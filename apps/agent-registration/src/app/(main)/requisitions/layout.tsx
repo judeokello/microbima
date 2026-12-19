@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import { useBAStatusCheck } from '@/hooks/useBAStatusCheck'
+import { useStaffMfaGate } from '@/hooks/useStaffMfaGate'
 import { Button } from '@/components/ui/button'
 import { SessionIdleGuard, isPortalSessionExpiredFlagSet } from '@/components/session-idle-guard'
 import { SessionExpiredScreen } from '@/components/session-expired-screen'
@@ -24,6 +25,7 @@ export default function RequisitionsLayout({ children }: { children: React.React
     isSetupAdmin,
     signOut,
   } = useAuth()
+  const { checking: mfaChecking, needsMfa } = useStaffMfaGate()
   useBAStatusCheck()
   const signedInLabel =
     (userMetadata?.displayName?.trim() ? userMetadata.displayName.trim() : null) ??
@@ -33,7 +35,7 @@ export default function RequisitionsLayout({ children }: { children: React.React
   const canViewDashboard =
     isRequisition || isCeo || isFinance || isFinanceStandIn || isSetupAdmin
 
-  if (loading) {
+  if (loading || mfaChecking) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900" />
@@ -45,6 +47,13 @@ export default function RequisitionsLayout({ children }: { children: React.React
     if (isPortalSessionExpiredFlagSet()) {
       return <SessionExpiredScreen />
     }
+    if (typeof window !== 'undefined') {
+      window.location.href = '/auth/login'
+    }
+    return null
+  }
+
+  if (needsMfa) {
     if (typeof window !== 'undefined') {
       window.location.href = '/auth/login'
     }
