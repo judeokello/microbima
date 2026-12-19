@@ -7,6 +7,7 @@ import { CheckCircle, Circle } from 'lucide-react';
 import { SessionIdleGuard } from '@/components/session-idle-guard';
 import { useAuth } from '@/hooks/useAuth';
 import { useBAStatusCheck } from '@/hooks/useBAStatusCheck';
+import { useStaffMfaGate } from '@/hooks/useStaffMfaGate';
 
 interface WizardStep {
   id: string;
@@ -27,8 +28,24 @@ interface WizardLayoutProps {
 export default function WizardLayout({ children }: WizardLayoutProps) {
   const pathname = usePathname();
   const { user } = useAuth();
+  const { checking: mfaChecking, needsMfa } = useStaffMfaGate();
   useBAStatusCheck();
   const currentStepIndex = steps.findIndex(step => step.path === pathname);
+
+  if (mfaChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <p className="text-gray-600">Loading...</p>
+      </div>
+    );
+  }
+
+  if (needsMfa) {
+    if (typeof window !== 'undefined') {
+      window.location.href = '/auth/login';
+    }
+    return null;
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">

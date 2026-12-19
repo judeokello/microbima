@@ -81,6 +81,23 @@ export function isCustomerRole(userMetadata: UserMetadata | null): boolean {
   return hasRole(userMetadata, ROLES.CUSTOMER as UserRole)
 }
 
+/** Staff roles that must complete TOTP before using the portal. */
+export const STAFF_MFA_ROLES: UserRole[] = [
+  ROLES.REGISTRATION_ADMIN,
+  ROLES.SETUP_ADMIN,
+  ROLES.CUSTOMER_CARE,
+  ROLES.REQUISITION,
+  ROLES.CEO,
+  ROLES.FINANCE,
+]
+
+export function requiresStaffMfa(
+  userMetadata: { roles?: string[] } | null | undefined,
+): boolean {
+  const roles = userMetadata?.roles ?? []
+  return STAFF_MFA_ROLES.some((role) => roles.includes(role))
+}
+
 export interface BrandAmbassador {
   id: string
   partnerId: number

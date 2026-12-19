@@ -97,6 +97,10 @@ import {
 } from '../utils/pii-display-masking';
 import { policyHasMemberCards } from '../utils/member-cards.util';
 import {
+  loadSchemeNamesByCustomerPackage,
+  schemeLookupKey,
+} from '../utils/scheme-name-lookup.util';
+import {
   buildSyntheticCustomerEmail,
   generatePortalRegistrationOtp,
 } from '../utils/customer-portal-auth.util';
@@ -2871,20 +2875,13 @@ export class CustomerService {
 
     const now = new Date();
     const list: CustomerPolicyListResponseDto['data'] = [];
+    const schemeNames = await loadSchemeNamesByCustomerPackage(
+      this.prismaService,
+      policies.map((p) => ({ customerId, packageId: p.packageId }))
+    );
 
     for (const p of policies) {
-      const schemeCustomer = await this.prismaService.packageSchemeCustomer.findFirst({
-        where: {
-          customerId,
-          packageScheme: { packageId: p.packageId },
-        },
-        include: {
-          packageScheme: {
-            include: { scheme: { select: { schemeName: true } } },
-          },
-        },
-      });
-      const schemeName = schemeCustomer?.packageScheme?.scheme?.schemeName ?? '—';
+      const schemeName = schemeNames.get(schemeLookupKey(customerId, p.packageId)) ?? '—';
       const premiumNum = Number(p.premium);
       const confirmedPaidTotal = sumConfirmedPaymentAmounts(p.policyPayments);
       const paid = computePaidInstallments({
@@ -4331,6 +4328,13 @@ export class CustomerService {
       : '';
 
     const memberCardsByPolicy: MemberCardsByPolicyItemDto[] = [];
+    const schemeNames = await loadSchemeNamesByCustomerPackage(
+      this.prismaService,
+      customer.policies.map((policy) => ({
+        customerId: customer.id,
+        packageId: policy.packageId,
+      }))
+    );
 
     for (const policy of customer.policies) {
       const pkg = policy.package;
@@ -4340,20 +4344,8 @@ export class CustomerService {
         principalMemberNumber: principalMember?.memberNumber,
       });
 
-      const schemeCustomer = await this.prismaService.packageSchemeCustomer.findFirst({
-        where: {
-          customerId: customer.id,
-          packageScheme: { packageId: policy.packageId },
-        },
-        include: {
-          packageScheme: {
-            include: {
-              scheme: { select: { schemeName: true } },
-            },
-          },
-        },
-      });
-      const schemeName = schemeCustomer?.packageScheme?.scheme?.schemeName ?? '—';
+      const schemeName =
+        schemeNames.get(schemeLookupKey(customer.id, policy.packageId)) ?? '—';
 
       const emptyPrincipal: MemberCardDataDto = {
         schemeName,

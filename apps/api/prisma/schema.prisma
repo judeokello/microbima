@@ -1092,6 +1092,7 @@ model PolicyPayment {
   updatedAt DateTime @updatedAt
 
   @@index([detachedAt], name: "idx_policy_payments_detached_at")
+  @@index([policyId, detachedAt], name: "idx_policy_payments_policyid_detached_at")
   @@map("policy_payments")
 }
 

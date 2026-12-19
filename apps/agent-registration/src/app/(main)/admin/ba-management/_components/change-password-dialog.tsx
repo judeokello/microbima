@@ -12,12 +12,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2 } from 'lucide-react';
-import { updateBrandAmbassadorPassword } from '@/lib/api';
+import { resetBrandAmbassadorMfa, updateBrandAmbassadorPassword } from '@/lib/api';
 import * as Sentry from '@sentry/nextjs';
 
 interface ChangePasswordDialogProps {
   brandAmbassadorId: string;
   brandAmbassadorName: string;
+  isStaff: boolean;
+  mfaEnrolled: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
@@ -26,6 +28,8 @@ interface ChangePasswordDialogProps {
 export default function ChangePasswordDialog({
   brandAmbassadorId,
   brandAmbassadorName,
+  isStaff,
+  mfaEnrolled,
   open,
   onOpenChange,
   onSuccess,
@@ -35,8 +39,10 @@ export default function ChangePasswordDialog({
     confirmPassword: '',
   });
   const [loading, setLoading] = useState(false);
+  const [resettingMfa, setResettingMfa] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [enrolled, setEnrolled] = useState(mfaEnrolled);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,12 +90,48 @@ export default function ChangePasswordDialog({
     }
   };
 
+  const handleResetMfa = async () => {
+    const confirmed = window.confirm(
+      `Reset authenticator for ${brandAmbassadorName}? They will set up two-factor authentication again on next login.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setResettingMfa(true);
+    setError(null);
+    try {
+      await resetBrandAmbassadorMfa(brandAmbassadorId);
+      setEnrolled(false);
+      onSuccess();
+    } catch (err) {
+      console.error('Error resetting authenticator:', err);
+      if (err instanceof Error) {
+        Sentry.captureException(err, {
+          tags: {
+            component: 'ChangePasswordDialog',
+            action: 'reset_mfa',
+          },
+          extra: {
+            baId: brandAmbassadorId,
+          },
+        });
+      }
+      setError(err instanceof Error ? err.message : 'Failed to reset authenticator');
+    } finally {
+      setResettingMfa(false);
+    }
+  };
+
   const handleOpenChange = (newOpen: boolean) => {
     if (!newOpen) {
       // Reset form when closing
       setFormData({ password: '', confirmPassword: '' });
       setError(null);
       setPasswordError(null);
+      setEnrolled(mfaEnrolled);
+    } else {
+      setEnrolled(mfaEnrolled);
     }
     onOpenChange(newOpen);
   };
@@ -147,18 +189,37 @@ export default function ChangePasswordDialog({
               type="button"
               variant="outline"
               onClick={() => handleOpenChange(false)}
-              disabled={loading}
+              disabled={loading || resettingMfa}
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || resettingMfa}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Update Password
             </Button>
           </div>
         </form>
+
+        {isStaff && (
+          <div className="space-y-3 border-t pt-4">
+            <div>
+              <p className="text-sm font-medium">Two-factor authentication</p>
+              <p className="text-sm text-muted-foreground">
+                {enrolled ? 'Enrolled' : 'Not enrolled'}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleResetMfa()}
+              disabled={!enrolled || loading || resettingMfa}
+            >
+              {resettingMfa && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Reset authenticator
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );
 }
-

@@ -21,6 +21,10 @@ import {
   international254ToNational07,
   maskNationalPhoneForPortal,
 } from '../../utils/customer-portal-auth.util';
+import {
+  loadSchemeNamesByCustomerPackage,
+  schemeLookupKey,
+} from '../../utils/scheme-name-lookup.util';
 
 @Injectable()
 export class CustomerPortalService {
@@ -187,15 +191,13 @@ export class CustomerPortalService {
     });
 
     const now = new Date();
+    const schemeNames = await loadSchemeNamesByCustomerPackage(
+      this.prisma,
+      policies.map((p) => ({ customerId, packageId: p.packageId }))
+    );
     const data = await Promise.all(
       policies.map(async (p) => {
-        const schemeCustomer = await this.prisma.packageSchemeCustomer.findFirst({
-          where: { customerId, packageScheme: { packageId: p.packageId } },
-          include: {
-            packageScheme: { include: { scheme: { select: { schemeName: true } } } },
-          },
-        });
-        const schemeName = schemeCustomer?.packageScheme?.scheme?.schemeName ?? '—';
+        const schemeName = schemeNames.get(schemeLookupKey(customerId, p.packageId)) ?? '—';
         const premiumNum = Number(p.premium);
         const confirmedPaidTotal = sumConfirmedPaymentAmounts(p.policyPayments);
         const paid = computePaidInstallments({

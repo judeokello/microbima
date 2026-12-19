@@ -27,7 +27,13 @@ import {
   listUnmappedMpesaPaymentsForRemap,
   remapMpesaPaymentsToPolicy,
   type UnmappedMpesaPaymentItem,
+  type UnmappedMpesaPaymentsPagination,
 } from '@/lib/api';
+import {
+  isRemapPageFullySelected,
+  toggleRemapPageSelection,
+  toggleRemapPaymentId,
+} from '@/lib/remap-payments-selection';
 
 interface RemapPaymentsDialogProps {
   open: boolean;
@@ -54,6 +60,8 @@ export default function RemapPaymentsDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lookedUp, setLookedUp] = useState(false);
+  const [pagination, setPagination] = useState<UnmappedMpesaPaymentsPagination | null>(null);
+  const [loadedAccountNumber, setLoadedAccountNumber] = useState('');
 
   const resetState = () => {
     setAccountNumber('');
@@ -62,6 +70,8 @@ export default function RemapPaymentsDialog({
     setReason('');
     setError(null);
     setLookedUp(false);
+    setPagination(null);
+    setLoadedAccountNumber('');
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -69,46 +79,58 @@ export default function RemapPaymentsDialog({
     onOpenChange(next);
   };
 
-  const handleLookup = async () => {
-    if (!accountNumber.trim()) {
+  const loadPage = async (account: string, page: number, clearSelection: boolean) => {
+    if (!account) {
       setError('Payment account number is required');
       return;
     }
     setLoading(true);
     setError(null);
-    setSelectedIds(new Set());
+    if (clearSelection) {
+      setSelectedIds(new Set());
+    }
     try {
-      const res = await listUnmappedMpesaPaymentsForRemap(
-        customerId,
-        policyId,
-        accountNumber.trim()
-      );
-      setItems(res.items);
+      const res = await listUnmappedMpesaPaymentsForRemap(customerId, policyId, account, page);
+      setItems(res.items.slice(0, 20));
+      setPagination(res.pagination);
       setLookedUp(true);
-      if (res.items.length === 0) {
+      setLoadedAccountNumber(account);
+      if (res.items.length === 0 && (res.pagination?.totalItems ?? 0) === 0) {
         setError('No unmapped processed payments found for that account number');
       }
     } catch (e) {
-      setItems([]);
-      setLookedUp(false);
+      if (clearSelection) {
+        setItems([]);
+        setPagination(null);
+        setLookedUp(false);
+        setLoadedAccountNumber('');
+      }
       setError(e instanceof Error ? e.message : 'Lookup failed');
     } finally {
       setLoading(false);
     }
   };
 
+  const handleLookup = async () => {
+    await loadPage(accountNumber.trim(), 1, true);
+  };
+
+  const handlePageChange = async (page: number) => {
+    await loadPage(loadedAccountNumber, page, false);
+  };
+
   const toggleId = (id: string, checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+    setSelectedIds((prev) => toggleRemapPaymentId(prev, id, checked));
   };
 
   const toggleAll = (checked: boolean) => {
-    if (checked) setSelectedIds(new Set(items.map((i) => i.id)));
-    else setSelectedIds(new Set());
+    setSelectedIds((prev) =>
+      toggleRemapPageSelection(
+        prev,
+        items.map((i) => i.id),
+        checked
+      )
+    );
   };
 
   const handleSubmit = async () => {
@@ -124,7 +146,7 @@ export default function RemapPaymentsDialog({
     setError(null);
     try {
       const res = await remapMpesaPaymentsToPolicy(customerId, policyId, {
-        accountNumber: accountNumber.trim(),
+        accountNumber: loadedAccountNumber || accountNumber.trim(),
         itemIds: [...selectedIds],
         reason: reason.trim(),
       });
@@ -138,7 +160,10 @@ export default function RemapPaymentsDialog({
     }
   };
 
-  const allSelected = items.length > 0 && selectedIds.size === items.length;
+  const pageIds = items.map((i) => i.id);
+  const allSelected = isRemapPageFullySelected(selectedIds, pageIds);
+  const showPagination =
+    pagination != null && (pagination.hasNextPage || pagination.hasPreviousPage);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -213,6 +238,35 @@ export default function RemapPaymentsDialog({
                   ))}
                 </TableBody>
               </Table>
+              {showPagination && pagination && (
+                <div className="flex items-center justify-between border-t px-3 py-2">
+                  <span className="text-sm text-muted-foreground">
+                    Page {pagination.page} of {pagination.totalPages} ({pagination.totalItems}{' '}
+                    total)
+                    {selectedIds.size > 0 ? ` · ${selectedIds.size} selected` : ''}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handlePageChange(pagination.page - 1)}
+                      disabled={!pagination.hasPreviousPage || loading || submitting}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handlePageChange(pagination.page + 1)}
+                      disabled={!pagination.hasNextPage || loading || submitting}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

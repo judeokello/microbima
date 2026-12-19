@@ -1,11 +1,17 @@
 import { Injectable, NestMiddleware, UnauthorizedException } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { SupabaseService } from '../services/supabase.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../types/express';
+import { ErrorCodes } from '../enums/error-codes.enum';
+import { getJwtAal, isStaffMfaExemptPath, requiresStaffMfa } from '../utils/staff-mfa.util';
 
 @Injectable()
 export class SupabaseAuthMiddleware implements NestMiddleware {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly prismaService: PrismaService,
+  ) {}
 
   async use(req: Request, res: Response, next: NextFunction) {
     // Only apply to internal API routes
@@ -69,6 +75,28 @@ export class SupabaseAuthMiddleware implements NestMiddleware {
       // Extract user metadata
       const userMetadata = user.user_metadata ?? {};
       const roles = userMetadata.roles ?? [];
+
+      let staffMfaRequired = requiresStaffMfa(roles);
+      if (!staffMfaRequired) {
+        const ba = await this.prismaService.brandAmbassador.findFirst({
+          where: { userId: user.id },
+          select: { isStaff: true },
+        });
+        staffMfaRequired = ba?.isStaff === true;
+      }
+
+      if (
+        staffMfaRequired &&
+        getJwtAal(token) !== 'aal2' &&
+        !isStaffMfaExemptPath(req.path, req.originalUrl)
+      ) {
+        throw new UnauthorizedException({
+          error: {
+            code: ErrorCodes.MFA_REQUIRED,
+            message: 'Multi-factor authentication is required',
+          },
+        });
+      }
 
       // Create authenticated user object
       const authenticatedUser: AuthenticatedUser = {

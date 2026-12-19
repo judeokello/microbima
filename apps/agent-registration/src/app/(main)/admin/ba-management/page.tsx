@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Loader2, Plus, Edit, Key, History, Circle } from 'lucide-react'
+import { Loader2, Plus, Edit, Key, History, Circle, Shield, ShieldOff, Archive } from 'lucide-react'
 import { getBrandAmbassadors, BrandAmbassador } from '@/lib/api'
 import { maskPhoneNumber } from '@/lib/data-masking'
 import { Badge } from '@/components/ui/badge'
@@ -117,7 +117,7 @@ export default function BAManagementPage() {
     rows: BrandAmbassador[],
     emptyMessage: string,
     showRegisterCta: boolean,
-    options?: { showStaffPill?: boolean },
+    options?: { showStaffPill?: boolean; showArchivedMarker?: boolean },
   ) => {
     if (rows.length === 0) {
       return (
@@ -165,7 +165,32 @@ export default function BAManagementPage() {
                         aria-hidden
                       />
                     </span>
-                    <span>{ba.displayName ?? 'N/A'}</span>
+                    <span>
+                      {ba.displayName ?? 'N/A'}
+                      {ba.email ? ` (${ba.email})` : ''}
+                    </span>
+                    {ba.isStaff ? (
+                      <span
+                        className="inline-flex"
+                        title={ba.mfaEnrolled ? 'Authenticator enrolled' : 'Authenticator not enrolled'}
+                        aria-label={ba.mfaEnrolled ? 'Authenticator enrolled' : 'Authenticator not enrolled'}
+                      >
+                        {ba.mfaEnrolled ? (
+                          <Shield className="h-4 w-4 text-emerald-600" aria-hidden />
+                        ) : (
+                          <ShieldOff className="h-4 w-4 text-muted-foreground" aria-hidden />
+                        )}
+                      </span>
+                    ) : null}
+                    {options?.showArchivedMarker && !ba.isActive ? (
+                      <span
+                        className="inline-flex"
+                        title="Archived"
+                        aria-label="Archived"
+                      >
+                        <Archive className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      </span>
+                    ) : null}
                     {options?.showStaffPill && ba.isStaff ? (
                       <Badge className="border-transparent bg-purple-600 text-white hover:bg-purple-600">
                         staff
@@ -289,7 +314,8 @@ export default function BAManagementPage() {
               {renderTable(
                 staffBrandAmbassadors,
                 'No staff accounts found',
-                false
+                false,
+                { showArchivedMarker: true },
               )}
             </TabsContent>
           </Tabs>
@@ -309,6 +335,8 @@ export default function BAManagementPage() {
         <ChangePasswordDialog
           brandAmbassadorId={selectedBAForPassword.id}
           brandAmbassadorName={selectedBAForPassword.displayName ?? 'Brand Ambassador'}
+          isStaff={selectedBAForPassword.isStaff === true}
+          mfaEnrolled={selectedBAForPassword.mfaEnrolled === true}
           open={passwordDialogOpen}
           onOpenChange={setPasswordDialogOpen}
           onSuccess={handlePasswordSuccess}
