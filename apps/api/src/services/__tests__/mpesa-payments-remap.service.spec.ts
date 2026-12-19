@@ -74,18 +74,33 @@ describe('MpesaPaymentsService - remap', () => {
   });
 
   describe('listUnmappedMpesaPaymentsForRemap', () => {
-    it('returns matching unmapped items', async () => {
+    const matchingItem = {
+      id: 'item-1',
+      transactionReference: 'TX1',
+      paidIn: 500,
+      completionTime: new Date('2026-01-15T10:00:00.000Z'),
+      accountNumber: '9999',
+      source: MpesaPaymentSource.IPN,
+    };
+
+    const sqlFromCall = (call: unknown[]): string => {
+      const strings = call[0] as TemplateStringsArray;
+      return Array.from(strings).join(' ');
+    };
+
+    const mockPagedQueries = (totalItems: number, rows: unknown[]) => {
+      prismaMock.$queryRaw.mockImplementation((strings: TemplateStringsArray) => {
+        const sql = Array.from(strings).join(' ');
+        if (sql.includes('COUNT(*)')) {
+          return Promise.resolve([{ count: totalItems }]);
+        }
+        return Promise.resolve(rows);
+      });
+    };
+
+    it('returns matching unmapped items with a LIMIT of 20', async () => {
       prismaMock.policy.findFirst.mockResolvedValue(basePolicy);
-      prismaMock.$queryRaw.mockResolvedValue([
-        {
-          id: 'item-1',
-          transactionReference: 'TX1',
-          paidIn: 500,
-          completionTime: new Date('2026-01-15T10:00:00.000Z'),
-          accountNumber: '9999',
-          source: MpesaPaymentSource.IPN,
-        },
-      ]);
+      mockPagedQueries(1, [matchingItem]);
 
       const result = await service.listUnmappedMpesaPaymentsForRemap(
         'cust-1',
@@ -97,6 +112,78 @@ describe('MpesaPaymentsService - remap', () => {
       expect(result.items).toHaveLength(1);
       expect(result.items[0].transactionReference).toBe('TX1');
       expect(result.items[0].paidIn).toBe(500);
+      expect(result.pagination).toEqual({
+        page: 1,
+        pageSize: 20,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      });
+
+      const listCall = prismaMock.$queryRaw.mock.calls.find(
+        (call) => !sqlFromCall(call).includes('COUNT(*)')
+      );
+      expect(listCall).toBeDefined();
+      expect(sqlFromCall(listCall as unknown[])).toContain('LIMIT');
+      expect(sqlFromCall(listCall as unknown[])).toContain('OFFSET');
+      expect(listCall).toEqual(expect.arrayContaining([20, 0]));
+    });
+
+    it('sets hasNextPage when more than 20 items match', async () => {
+      prismaMock.policy.findFirst.mockResolvedValue(basePolicy);
+      mockPagedQueries(25, [matchingItem]);
+
+      const result = await service.listUnmappedMpesaPaymentsForRemap(
+        'cust-1',
+        'policy-1',
+        '9999',
+        'corr-1',
+        1
+      );
+
+      expect(result.pagination.hasNextPage).toBe(true);
+      expect(result.pagination.hasPreviousPage).toBe(false);
+      expect(result.pagination.totalPages).toBe(2);
+    });
+
+    it('returns the next slice on page 2', async () => {
+      prismaMock.policy.findFirst.mockResolvedValue(basePolicy);
+      const page2Item = {
+        ...matchingItem,
+        id: 'item-21',
+        transactionReference: 'TX21',
+        completionTime: new Date('2026-01-16T10:00:00.000Z'),
+      };
+      mockPagedQueries(25, [page2Item]);
+
+      const result = await service.listUnmappedMpesaPaymentsForRemap(
+        'cust-1',
+        'policy-1',
+        '9999',
+        'corr-1',
+        2
+      );
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].id).toBe('item-21');
+      expect(result.items[0].transactionReference).toBe('TX21');
+      expect(result.pagination).toEqual({
+        page: 2,
+        pageSize: 20,
+        totalItems: 25,
+        totalPages: 2,
+        hasNextPage: false,
+        hasPreviousPage: true,
+      });
+
+      const listCall = prismaMock.$queryRaw.mock.calls.find(
+        (call) => !sqlFromCall(call).includes('COUNT(*)')
+      );
+      expect(listCall).toBeDefined();
+      expect(sqlFromCall(listCall as unknown[])).toContain('LIMIT');
+      expect(sqlFromCall(listCall as unknown[])).toContain('OFFSET');
+      expect(listCall).toEqual(expect.arrayContaining([20, 20]));
     });
 
     it('rejects empty account number', async () => {

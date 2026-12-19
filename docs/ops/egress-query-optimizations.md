@@ -28,7 +28,7 @@ Come back here before declaring egress wins or tuning the next fix based on “f
 | [EO-002](#eo-002-messaging-outbox-5s-poll) | ~12.7 `messaging_deliveries` claim polls / min while idle | Deployed — **prod verified** |
 | [EO-003](#eo-003-wake-miss-visibility) | Silent ~60s SMS/email lag if wake fails | Deployed with EO-002 — **prod verified (healthy path)** |
 | [EO-004](#eo-004-lct-member-sync-targets-full-table-reads-next) | Repeated near-full `lct_member_sync_targets` pulls | Deployed — paginate `/admin/lct-exports` |
-| [EO-005](#eo-005-mpesa-report-item-bulk-reads) | Wide / unpaged `mpesa_payment_report_items` + recovery scans | Recovery Phase 1 done; statement match done; upload details `messageBlob` select implemented locally; remap LIMIT still open |
+| [EO-005](#eo-005-mpesa-report-item-bulk-reads) | Wide / unpaged `mpesa_payment_report_items` + recovery scans | Recovery Phase 1 done; statement match done; upload details `messageBlob` select implemented locally; remap list limited to 20 with paging (local/uncommitted) |
 | [EO-006](#eo-006-policy-payment-reads-and-scheme-lookups) | Slow `policy_payments` SELECTs; scheme N+1 chatty reads | Implemented locally — index + batched scheme names |
 
 ---
@@ -79,8 +79,8 @@ Revert pagination API/UI to prior unbounded `findMany` only if admin export beco
 | Signal | Detail |
 | --- | --- |
 | Wide SELECT | **258** × **~7684** rows; **149** × **~11521** rows — est. **~0.7–1.4 GB** class |
-| Hot paths | Recovery lists; statement upload match; upload details `messageBlob`; remap without `LIMIT` |
-| Status | Recovery Phase 1 done; statement match done; upload details `messageBlob` select implemented locally; remap LIMIT still open |
+| Hot paths | Recovery lists; statement upload match; upload details `messageBlob`; remap list |
+| Status | Recovery Phase 1 done; statement match done; upload details `messageBlob` select implemented locally; remap list limited to 20 with paging (local/uncommitted) |
 
 ### EO-005 Recovery Phase 1
 
@@ -159,7 +159,11 @@ Fly deploy of `8ed122e` was still rolling when this DB check ran; re-open `/dash
 
 **Fix:** Items `findMany` now uses an explicit `select` of the DTO fields only (`id`, `transactionReference`, `completionTime`, `initiationTime`, `paymentDetails`, `transactionStatus`, `paidIn`, `withdrawn`, `accountBalance`, `balanceConfirmed`, `reasonType`, `otherPartyInfo`, `linkedTransactionId`, `accountNumber`, `isProcessed`, `isMapped`, `createdAt`, `updatedAt`). Pagination, `completionTime` desc order, DTO shape, and UI behavior unchanged. Upload header `findUnique` unchanged.
 
-**Still open under EO-005:** remap list without `LIMIT`.
+### EO-005 remap list LIMIT
+
+**Challenge:** `GET /internal/customers/:customerId/policies/:policyId/unmapped-mpesa-payments` loaded every matching unmapped processed M-Pesa report item for the typed account number, with no `LIMIT`.
+
+**Fix (local/uncommitted):** `listUnmappedMpesaPaymentsForRemap` now pages at **20** rows (`page` default 1) and returns pagination metadata (`page`, `pageSize`, `totalItems`, `totalPages`, `hasNextPage`, `hasPreviousPage`). Existing filters and `completionTime` ASC order are unchanged. The remap dialog shows at most 20 checkbox rows, with Next/Previous, and keeps selected payment ids across pages. Remap submit still sends the selected item ids. Recovery, upload details, and statement match were not changed.
 
 ---
 

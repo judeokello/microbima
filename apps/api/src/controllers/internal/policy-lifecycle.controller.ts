@@ -156,26 +156,37 @@ export class PolicyLifecycleController {
   @ApiParam({ name: 'customerId' })
   @ApiParam({ name: 'policyId' })
   @ApiQuery({ name: 'accountNumber', required: true })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    description: 'Page number (default: 1). Page size is fixed at 20.',
+    type: Number,
+    example: 1,
+  })
   @ApiResponse({ status: 200, type: UnmappedMpesaPaymentsResponseDto })
   async listUnmappedMpesaPayments(
     @Param('customerId') customerId: string,
     @Param('policyId') policyId: string,
     @Query('accountNumber') accountNumber: string,
+    @Query('page') page: string | undefined,
     @CorrelationId() correlationId: string,
     @Req() req: Request
   ): Promise<UnmappedMpesaPaymentsResponseDto> {
     const userRoles = req.user?.roles ?? [];
     this.policyLifecycleService.assertAdmin(userRoles);
+    const pageNum = page ? parseInt(page, 10) : 1;
     const result = await this.mpesaPaymentsService.listUnmappedMpesaPaymentsForRemap(
       customerId,
       policyId,
       accountNumber ?? '',
-      correlationId
+      correlationId,
+      pageNum
     );
     return {
       status: 200,
       correlationId,
       items: result.items,
+      pagination: result.pagination,
     };
   }
 

@@ -3519,10 +3519,20 @@ export interface UnmappedMpesaPaymentItem {
   source: 'IPN' | 'STATEMENT'
 }
 
+export interface UnmappedMpesaPaymentsPagination {
+  page: number
+  pageSize: number
+  totalItems: number
+  totalPages: number
+  hasNextPage: boolean
+  hasPreviousPage: boolean
+}
+
 export interface UnmappedMpesaPaymentsResponse {
   status: number
   correlationId: string
   items: UnmappedMpesaPaymentItem[]
+  pagination: UnmappedMpesaPaymentsPagination
 }
 
 export interface RemapMpesaPaymentsResponse {
@@ -3538,11 +3548,13 @@ export interface RemapMpesaPaymentsResponse {
 export async function listUnmappedMpesaPaymentsForRemap(
   customerId: string,
   policyId: string,
-  accountNumber: string
+  accountNumber: string,
+  page: number = 1
 ): Promise<UnmappedMpesaPaymentsResponse> {
   const q = encodeURIComponent(accountNumber)
+  const pageQuery = encodeURIComponent(String(page))
   return policyLifecycleFetch(
-    `/internal/customers/${customerId}/policies/${policyId}/unmapped-mpesa-payments?accountNumber=${q}`,
+    `/internal/customers/${customerId}/policies/${policyId}/unmapped-mpesa-payments?accountNumber=${q}&page=${pageQuery}`,
     'GET'
   )
 }

@@ -1253,12 +1253,14 @@ export class MpesaPaymentsService {
 
   /**
    * List unmapped M-Pesa report items for a wrong account number (admin remap lookup).
+   * Page size is fixed at 20 so the lookup cannot return an unbounded set.
    */
   async listUnmappedMpesaPaymentsForRemap(
     customerId: string,
     policyId: string,
     accountNumber: string,
-    correlationId: string
+    correlationId: string,
+    page: number = 1
   ): Promise<{
     items: Array<{
       id: string;
@@ -1268,6 +1270,14 @@ export class MpesaPaymentsService {
       accountNumber: string | null;
       source: MpesaPaymentSource;
     }>;
+    pagination: {
+      page: number;
+      pageSize: number;
+      totalItems: number;
+      totalPages: number;
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+    };
   }> {
     await this.loadPolicyForRemap(customerId, policyId, correlationId);
 
@@ -1276,26 +1286,47 @@ export class MpesaPaymentsService {
       throw ValidationException.forField('accountNumber', 'Account number is required');
     }
 
-    const rows = await this.prismaService.$queryRaw<
-      Array<{
-        id: string;
-        transactionReference: string;
-        paidIn: number;
-        completionTime: Date;
-        accountNumber: string | null;
-        source: MpesaPaymentSource;
-      }>
-    >`
-      SELECT id, "transactionReference", "paidIn", "completionTime", "accountNumber", source
-      FROM mpesa_payment_report_items
-      WHERE "isProcessed" = true
-        AND "isMapped" = false
-        AND "paidIn" > 0
-        AND "transactionReference" IS NOT NULL
-        AND "completionTime" IS NOT NULL
-        AND REPLACE(TRIM(COALESCE("accountNumber", '')), ' ', '') = ${normalized}
-      ORDER BY "completionTime" ASC
-    `;
+    const pageSize = 20;
+    const validatedPage = Number.isFinite(page) && page >= 1 ? Math.trunc(page) : 1;
+    const offset = (validatedPage - 1) * pageSize;
+
+    const [countRows, rows] = await Promise.all([
+      this.prismaService.$queryRaw<Array<{ count: number }>>`
+        SELECT COUNT(*)::int AS count
+        FROM mpesa_payment_report_items
+        WHERE "isProcessed" = true
+          AND "isMapped" = false
+          AND "paidIn" > 0
+          AND "transactionReference" IS NOT NULL
+          AND "completionTime" IS NOT NULL
+          AND REPLACE(TRIM(COALESCE("accountNumber", '')), ' ', '') = ${normalized}
+      `,
+      this.prismaService.$queryRaw<
+        Array<{
+          id: string;
+          transactionReference: string;
+          paidIn: number;
+          completionTime: Date;
+          accountNumber: string | null;
+          source: MpesaPaymentSource;
+        }>
+      >`
+        SELECT id, "transactionReference", "paidIn", "completionTime", "accountNumber", source
+        FROM mpesa_payment_report_items
+        WHERE "isProcessed" = true
+          AND "isMapped" = false
+          AND "paidIn" > 0
+          AND "transactionReference" IS NOT NULL
+          AND "completionTime" IS NOT NULL
+          AND REPLACE(TRIM(COALESCE("accountNumber", '')), ' ', '') = ${normalized}
+        ORDER BY "completionTime" ASC
+        LIMIT ${pageSize}
+        OFFSET ${offset}
+      `,
+    ]);
+
+    const totalItems = Number(countRows[0]?.count ?? 0);
+    const totalPages = Math.ceil(totalItems / pageSize);
 
     return {
       items: rows.map((row) => ({
@@ -1306,6 +1337,14 @@ export class MpesaPaymentsService {
         accountNumber: row.accountNumber,
         source: row.source,
       })),
+      pagination: {
+        page: validatedPage,
+        pageSize,
+        totalItems,
+        totalPages,
+        hasNextPage: validatedPage < totalPages,
+        hasPreviousPage: validatedPage > 1,
+      },
     };
   }
 
