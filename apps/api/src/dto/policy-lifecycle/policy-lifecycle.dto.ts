@@ -292,6 +292,26 @@ export class UnmappedMpesaPaymentItemDto {
   source: MpesaPaymentSource;
 }
 
+export class UnmappedMpesaPaymentsPaginationDto {
+  @ApiProperty({ example: 1 })
+  page: number;
+
+  @ApiProperty({ example: 20 })
+  pageSize: number;
+
+  @ApiProperty({ example: 25 })
+  totalItems: number;
+
+  @ApiProperty({ example: 2 })
+  totalPages: number;
+
+  @ApiProperty({ example: true })
+  hasNextPage: boolean;
+
+  @ApiProperty({ example: false })
+  hasPreviousPage: boolean;
+}
+
 export class UnmappedMpesaPaymentsResponseDto {
   @ApiProperty({ example: 200 })
   status: number;
@@ -301,6 +321,9 @@ export class UnmappedMpesaPaymentsResponseDto {
 
   @ApiProperty({ type: [UnmappedMpesaPaymentItemDto] })
   items: UnmappedMpesaPaymentItemDto[];
+
+  @ApiProperty({ type: UnmappedMpesaPaymentsPaginationDto })
+  pagination: UnmappedMpesaPaymentsPaginationDto;
 }
 
 export class RemapMpesaPaymentsResponseDto {

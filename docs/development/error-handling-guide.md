@@ -97,6 +97,7 @@ ErrorCodes.AUTHENTICATION_ERROR      // Generic auth failure
 ErrorCodes.INVALID_API_KEY           // Invalid API key
 ErrorCodes.API_KEY_EXPIRED           // Expired API key
 ErrorCodes.MISSING_API_KEY           // API key not provided
+ErrorCodes.MFA_REQUIRED              // Staff session has not completed TOTP
 ```
 
 #### Authorization Errors (403)

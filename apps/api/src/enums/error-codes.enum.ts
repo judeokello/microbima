@@ -36,6 +36,7 @@ export enum ErrorCodes {
   INVALID_API_KEY = 'INVALID_API_KEY',
   API_KEY_EXPIRED = 'API_KEY_EXPIRED',
   MISSING_API_KEY = 'MISSING_API_KEY',
+  MFA_REQUIRED = 'MFA_REQUIRED',
 
   // Authorization Errors (403)
   AUTHORIZATION_ERROR = 'AUTHORIZATION_ERROR',
@@ -122,6 +123,7 @@ export const ERROR_CODE_STATUS_MAP: Record<ErrorCodes, number> = {
   [ErrorCodes.INVALID_API_KEY]: 401,
   [ErrorCodes.API_KEY_EXPIRED]: 401,
   [ErrorCodes.MISSING_API_KEY]: 401,
+  [ErrorCodes.MFA_REQUIRED]: 401,
 
   // Authorization Errors
   [ErrorCodes.AUTHORIZATION_ERROR]: 403,

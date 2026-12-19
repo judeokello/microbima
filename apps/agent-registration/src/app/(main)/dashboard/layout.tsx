@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { AppChromeMain } from '@/components/app-page-header';
 import { useAuth } from '@/hooks/useAuth';
 import { useBAStatusCheck } from '@/hooks/useBAStatusCheck';
+import { useStaffMfaGate } from '@/hooks/useStaffMfaGate';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -33,11 +34,12 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const isMobile = useIsMobile();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { checking: mfaChecking, needsMfa } = useStaffMfaGate();
 
   // Check BA active status during active sessions
   useBAStatusCheck();
 
-  if (loading) {
+  if (loading || mfaChecking) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
@@ -53,6 +55,11 @@ export default function DashboardLayout({
     if (isPortalSessionExpiredFlagSet()) {
       return <SessionExpiredScreen />;
     }
+    window.location.href = '/auth/login';
+    return null;
+  }
+
+  if (needsMfa) {
     window.location.href = '/auth/login';
     return null;
   }

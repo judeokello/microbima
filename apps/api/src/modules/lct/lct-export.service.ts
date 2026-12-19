@@ -17,6 +17,10 @@ import { SmtpEmailService } from '../messaging/providers/email-smtp.service';
 import { ErrorCodes } from '../../enums/error-codes.enum';
 import { ValidationException } from '../../exceptions/validation.exception';
 import { buildLctCsv } from './lct-csv.builder';
+import {
+  loadSchemeNamesByCustomerPackage,
+  schemeLookupKey,
+} from '../../utils/scheme-name-lookup.util';
 import { LctStorageService } from './lct-storage.service';
 import { LctSyncService } from './lct-sync.service';
 import {
@@ -930,40 +934,13 @@ export class LctExportService {
     const result = new Map<string, string>();
     if (!policies.length) return result;
 
-    const uniqueKeys = new Map<string, { customerId: string; packageId: number; policyIds: string[] }>();
+    const schemeNames = await loadSchemeNamesByCustomerPackage(this.prisma, policies);
     for (const p of policies) {
-      const key = `${p.customerId}:${p.packageId}`;
-      const existing = uniqueKeys.get(key);
-      if (existing) {
-        existing.policyIds.push(p.policyId);
-      } else {
-        uniqueKeys.set(key, {
-          customerId: p.customerId,
-          packageId: p.packageId,
-          policyIds: [p.policyId],
-        });
-      }
+      result.set(
+        p.policyId,
+        schemeNames.get(schemeLookupKey(p.customerId, p.packageId)) ?? ''
+      );
     }
-
-    await Promise.all(
-      Array.from(uniqueKeys.values()).map(async (entry) => {
-        const schemeCustomer = await this.prisma.packageSchemeCustomer.findFirst({
-          where: {
-            customerId: entry.customerId,
-            packageScheme: { packageId: entry.packageId },
-          },
-          include: {
-            packageScheme: {
-              include: { scheme: { select: { schemeName: true } } },
-            },
-          },
-        });
-        const schemeName = schemeCustomer?.packageScheme?.scheme?.schemeName ?? '';
-        for (const policyId of entry.policyIds) {
-          result.set(policyId, schemeName);
-        }
-      })
-    );
 
     return result;
   }
