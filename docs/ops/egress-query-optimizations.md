@@ -29,7 +29,7 @@ Come back here before declaring egress wins or tuning the next fix based on “f
 | [EO-003](#eo-003-wake-miss-visibility) | Silent ~60s SMS/email lag if wake fails | Deployed with EO-002 — **prod verified (healthy path)** |
 | [EO-004](#eo-004-lct-member-sync-targets-full-table-reads-next) | Repeated near-full `lct_member_sync_targets` pulls | Deployed — paginate `/admin/lct-exports` |
 | [EO-005](#eo-005-mpesa-report-item-bulk-reads) | Wide / unpaged `mpesa_payment_report_items` + recovery scans | Recovery Phase 1 done; statement match done; upload details `messageBlob` select implemented locally; remap LIMIT still open |
-| EO-006 (sketch) | Slow `policy_payments` SELECTs; scheme N+1 chatty reads | Later |
+| [EO-006](#eo-006-policy-payment-reads-and-scheme-lookups) | Slow `policy_payments` SELECTs; scheme N+1 chatty reads | Implemented locally — index + batched scheme names |
 
 ---
 
@@ -139,7 +139,19 @@ Ran Phase 1 inverted classification against production (`policies: none` + packa
 
 Fly deploy of `8ed122e` was still rolling when this DB check ran; re-open `/dashboard/recovery` after Internal API + Agent Registration finish to confirm the UI shows the same lists.
 
-`policy_payments` slow SELECTs and scheme N+1 (~1.9M calls) remain EO-006.
+`policy_payments` slow SELECTs and scheme N+1 are EO-006.
+
+## EO-006: policy payment reads and scheme lookups
+
+**Challenge:** Product reads filter `policy_payments` by `policyId` and `detachedAt`, but the table had no `policyId` index. Products, member cards, portal products, and LCT scheme-name enrichment also resolved the scheme with one `packageSchemeCustomer.findFirst` per policy or customer+package, which Prisma expands into three small queries.
+
+**Production baseline (read-only, 19 Dec 2026):** `policy_payments` 21,046 rows, about 5.5 MB. `pg_stat_statements` reset 16 Dec 2026 14:56 UTC. Since then one full-row payment SELECT ran 217 times, mean ~160 ms, 0 rows. The scheme chain ran about 11,400 times per table.
+
+**Fix (local, not deployed):**
+- Add `idx_policy_payments_policyid_detached_at` on `("policyId", "detachedAt")`. Keep the existing `detachedAt` and receipt indexes.
+- Load scheme names with one batched `packageSchemeCustomer.findMany` for the customer ids, mapped by customer+package. Lowest enrollment id wins if a package has two rows. Single-policy scheme lookups are unchanged.
+
+**Verify after deploy:** same sample customers still show the same payments and scheme names; the payment SELECT mean and the three scheme-query call counts fall versus this baseline. Staging row counts are not a substitute for that production comparison.
 
 ### EO-005 upload details `messageBlob`
 
